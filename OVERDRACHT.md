@@ -1,9 +1,15 @@
 # Ringwall: Handover
 
-## Current Status (2026-11-27)
+## Current Status (2026-12-01)
 
 - **Repository:** `https://github.com/samyxo-bv/ringwall` (public, Apache-2.0).
 - **Latest Release:** **`v0.2.0`** (`main` @ `6ba19f2`, published with verified `ringwall-v0.2.0-appliance-amd64.iso` (194.3 MB), `ringwall-v0.2.0-linux-amd64.tar.gz` (7.1 MB), `ringwall-v0.2.0-ab-manifest.json`, and `SHA256SUMS.txt`).
+- **December 2026 Maintenance (`chore/monthly-maintenance-2026-12`):**
+  - Updated `golang.org/x/sys` `v0.43.0` → `v0.50.0` (and minimum `go` directive `1.25.0` → `1.26.0`; CI stays on latest Go `1.27.4` with `govulncheck@v1.10.0`, 0 CVEs).
+  - Updated all 5 GitHub Actions across `.github/workflows/*.yml` to latest Node 24 40-char commit SHA pins (`actions/checkout@v7.0.1`, `actions/setup-go@v7.1.0`, `actions/upload-artifact@v7.0.2`, `actions/download-artifact@v8.0.2`, `softprops/action-gh-release@v3.0.5`).
+  - Fixed retired / 404 uncensored AI model IDs in the Setup Wizard catalog, defaults, and docs (`huihui_ai/qwen2.5-coder-abliterate:{7b,3b}`, Venice `deepseek-v4-1-flash-uncensored`, OpenRouter `cognitivecomputations/dolphin-mistral-24b-venice-edition` and `nousresearch/hermes-4-405b`).
+  - Verified live Ed25519 signature of `ringwall-v0.2.0-ab-manifest.json` against `packaging/ringwall-release.pub` and confirmed `RINGWALL_AB_SIGNING_KEY` secret health and GitHub Pages (`200 OK`).
+  - Note: `iso/build-iso.sh` remains on Debian 12 Bookworm (`oldstable` / LTS); migrating the ISO base to Debian 13 Trixie (`stable`) is tracked as a separate decision.
 - **Independent Security Reviews:**
   - `v0.1.0` (PR #1): approved `AKKOORD` by Claude Opus 5.5 across 5 adversarial rounds.
   - `v0.2.0` (PR #2): approved `AKKOORD` (0 P0, 0 P1) by `claude-code/claude-opus-5-5` across 5 adversarial rounds on exact HEAD `6659198` (merged at `6ba19f2`).

@@ -148,7 +148,7 @@ func Default() *Config {
 					Name:        "local-abliterated-fast",
 					Provider:    "ollama",
 					Endpoint:    "http://127.0.0.1:11434",
-					Model:       "huihui_ai/qwen2.5-coder-abliterated:7b",
+					Model:       "huihui_ai/qwen2.5-coder-abliterate:7b",
 					Tier:        1,
 					Abliterated: true,
 					TimeoutSec:  15,

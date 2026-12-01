@@ -123,10 +123,10 @@ An **abliterated / uncensored model** has those false-positive refusals removed 
 
 | Provider | Where it runs | Privacy | GPU / RAM needed | Cost | Recommended Uncensored Models |
 |---|---|---|---|---|---|
-| **Ollama** | Local (your machine) | **Maximum** — 100% offline | 8 GB RAM (3B) / 16 GB+ or GPU (7B–8B) | Free | `huihui_ai/qwen2.5-coder-abliterated:7b`, `dolphin-llama3:8b`, `qwen2.5-coder:3b` |
+| **Ollama** | Local (your machine) | **Maximum** — 100% offline | 8 GB RAM (3B) / 16 GB+ or GPU (7B–8B) | Free | `huihui_ai/qwen2.5-coder-abliterate:7b`, `dolphin-llama3:8b`, `qwen2.5-coder:3b` |
 | **llama.cpp (`llama-server`)** | Local GGUF or self-hosted | **Maximum** — 100% offline | Optional GPU / CPU GGUF | Free | `foundation-sec-8b`, `qwen2.5-coder-7b-abliterated` |
-| **Venice.ai API** | Privacy-first cloud | **High** — zero-data-retention API (secrets redacted before send) | **None** | Pay-as-you-go / Pro | `venice-uncensored-1-2`, `hermes-3-llama-3.1-405b` |
-| **OpenRouter API** | Multi-provider cloud | Depends on route (secrets redacted before send) | **None** | Pay-per-token | `cognitivecomputations/dolphin-mistral-24b-venice-edition:free`, `nousresearch/hermes-3-llama-3.1-70b` |
+| **Venice.ai API** | Privacy-first cloud | **High** — zero-data-retention API (secrets redacted before send) | **None** | Pay-as-you-go / Pro | `venice-uncensored-1-2`, `deepseek-v4-1-flash-uncensored` |
+| **OpenRouter API** | Multi-provider cloud | Depends on route (secrets redacted before send) | **None** | Pay-per-token | `cognitivecomputations/dolphin-mistral-24b-venice-edition`, `nousresearch/hermes-4-405b` |
 | **Custom OpenAI-Compatible** | Your own vLLM / cloud API | Under your control | Depends on host | Depends on host | Any uncensored OpenAI-compatible model |
 
 ---

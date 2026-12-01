@@ -60,7 +60,7 @@ ai:
     - name: tier1-local-abliterated
       provider: ollama
       endpoint: http://127.0.0.1:11434
-      model: huihui_ai/qwen2.5-coder-abliterated:7b
+      model: huihui_ai/qwen2.5-coder-abliterate:7b
       tier: 1
       abliterated: true
       timeout_sec: 15
