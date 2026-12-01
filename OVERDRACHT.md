@@ -3,11 +3,11 @@
 ## Current Status (2026-12-01)
 
 - **Repository:** `https://github.com/samyxo-bv/ringwall` (public, Apache-2.0).
-- **Latest Release:** **`v0.2.1`** (prepared on `feat/trixie-iso-and-qemu-fix`, upgrading from `v0.2.0` @ `6ba19f2`).
+- **Latest Release:** **`v0.2.0`** (`main` @ `6ba19f2`, published with verified ISO, tarball, Ed25519 manifest, and `SHA256SUMS.txt`); **`v0.2.1`** prepared on `feat/trixie-iso-and-qemu-fix` (ready to tag immediately after PR #5 merges).
 - **December 2026 Maintenance & `v0.2.1` Release Prep:**
   - PR #4 (merged at `f74ad54`, approved `AKKOORD` by `claude-code/claude-opus-5-5`): updated `golang.org/x/sys` `v0.43.0` → `v0.50.0` (`go 1.26.0`), upgraded all 5 GitHub Actions to Node 24 40-char commit SHA pins (`checkout@v7.0.1`, `setup-go@v7.1.0`, `upload-artifact@v7.0.2`, `download-artifact@v8.0.2`, `action-gh-release@v3.0.5`), and fixed retired/404 uncensored AI model IDs (`huihui_ai/qwen2.5-coder-abliterate:{7b,3b}`, Venice `deepseek-v4-1-flash-uncensored`, OpenRouter `cognitivecomputations/dolphin-mistral-24b-venice-edition` and `nousresearch/hermes-4-405b`).
-  - Upgraded immutable ISO base in `iso/build-iso.sh` from Debian 12 (Bookworm, `oldstable`/LTS) to **Debian 13 (Trixie, `stable`)** (`trixie`, `trixie-updates`, `trixie-security`), verified end-to-end in QEMU across all 16 live security assertions.
-  - Eliminated foreground `SIGSTOP` timing flake in `iso/test-qemu.sh` step 7 (`os.link` in background with `(stopped)` → `kill -CONT` loop and atomic `os.write` asserting `NEW_HL_BLOCKED: 1` or blocked read).
+  - Upgraded immutable ISO base in `iso/build-iso.sh` from Debian 12 (Bookworm, `oldstable`/LTS) to **Debian 13 (Trixie, `stable`)** (`trixie`, `trixie-updates`, `trixie-security`), enforced fail-closed GPG Release verification (`--force-check-gpg --keyring=/usr/share/keyrings/debian-archive-keyring.gpg` + `debian-archive-keyring` in CI & release workflows), and removed the deprecated Linux <6.9 `integrity` LSM token (`lsm=lockdown,yama,apparmor,bpf`).
+  - Eliminated foreground `SIGSTOP` timing flake in `iso/test-qemu.sh` step 7 (`os.link` in background with `(stopped)` → `kill -CONT` loop and atomic `os.write`), tightened `BLK_ERRNO: 1` / `NEW_HL_BLOCKED: 1` checks with line-anchored regexes, and asserted `lockdown` + `bpf` in `LSM_ACTIVE`.
   - Verified live Ed25519 signature of `ringwall-v0.2.0-ab-manifest.json` against `packaging/ringwall-release.pub` and confirmed `RINGWALL_AB_SIGNING_KEY` secret health and GitHub Pages (`200 OK`).
 - **Independent Security Reviews:**
   - `v0.1.0` (PR #1): approved `AKKOORD` by Claude Opus 5.5 across 5 adversarial rounds.

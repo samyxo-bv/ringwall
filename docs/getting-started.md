@@ -10,7 +10,7 @@ This guide walks you through installing Ringwall on a Linux host or booting the 
 |---|---|---|
 | **1. Prebuilt Linux release tarball** | Fastest setup on Debian/Ubuntu/Linux servers & workstations | Static `ringwalld` + `ringwallctl` (with embedded eBPF bytecode), policies, systemd unit, sysctl profile, `nftables.conf` |
 | **2. Build from source** | Custom policies, auditing the build, or non-x86_64 builds | Compiled directly from `ebpf/ringwall.bpf.c` + Go 1.26+ source |
-| **3. Bootable Immutable ISO** | Airgapped bastion, AI-agent sandbox VM, or live security appliance | Read-only Debian 13 (Trixie) SquashFS with `lsm=lockdown,yama,integrity,apparmor,bpf` pre-enabled |
+| **3. Bootable Immutable ISO** | Airgapped bastion, AI-agent sandbox VM, or live security appliance | Read-only Debian 13 (Trixie) SquashFS with `lsm=lockdown,yama,apparmor,bpf` pre-enabled |
 
 ---
 
@@ -100,7 +100,7 @@ cat /sys/kernel/security/lsm
 ```bash
 # Append ",bpf" to the existing LSM list (keep your current LSMs such as lockdown,yama,apparmor):
 # Example:
-# GRUB_CMDLINE_LINUX_DEFAULT="quiet lsm=lockdown,yama,integrity,apparmor,bpf"
+# GRUB_CMDLINE_LINUX_DEFAULT="quiet lsm=lockdown,yama,apparmor,bpf"
 
 sudo update-grub
 sudo reboot

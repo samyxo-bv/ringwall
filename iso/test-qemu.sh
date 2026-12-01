@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Headless QEMU live boot + real attack E2E verification for Ringwall v0.2 ISO.
-# Proves inside the booted immutable ISO (lsm=lockdown,yama,integrity,apparmor,bpf) as strictly unprivileged 'operator':
+# Proves inside the booted immutable ISO (lsm=lockdown,yama,apparmor,bpf) as strictly unprivileged 'operator':
 #  1. Boots cleanly with read-only SquashFS lower rootfs and no sshd.
 #  2. ringwalld is active with live eBPF LSM ('open_hook': 'lsm/file_open', 'lsm_enforce_active': true).
 #  3. P0-1: Monitored user CANNOT read /run/ringwall/api.token (0600 root), CANNOT read audit.jsonl,
@@ -39,6 +39,7 @@ done
 python3 - "${ISO_PATH}" <<'PYEOF'
 import os
 import pty
+import re
 import select
 import subprocess
 import sys
@@ -121,6 +122,10 @@ try:
     assert '"lsm_enforce_active": true' in out, f"Expected lsm_enforce_active=true in ISO, got:\n{out}"
     assert '"policy_count": 0' not in out, f"Expected policies loaded, got:\n{out}"
     assert "ringwall.slot=A" in out, f"Expected ringwall.slot=A on kernel cmdline, got:\n{out}"
+    lsm_match = re.search(r"LSM_ACTIVE=([^\r\n]+)", out)
+    assert lsm_match, f"Expected LSM_ACTIVE line, got:\n{out}"
+    active_lsms = set(lsm_match.group(1).strip().split(","))
+    assert {"lockdown", "bpf"}.issubset(active_lsms), f"Expected lockdown and bpf active in LSM list, got: {active_lsms}"
 
     # 3. P0-1 PROOF: monitored user 'operator' CANNOT read admin token or audit log and gets HTTP 401
     out = run_cmd(
@@ -163,7 +168,7 @@ try:
             "kill -9 $TPID 2>/dev/null || true; wait $TPID 2>/dev/null || true; cat /tmp/lsm_out; rm -f /tmp/lsm_out"
         )
         out = run_cmd(wrapped)
-        assert "BLK_ERRNO: 1" in out, f"{label} was NOT synchronously blocked with EPERM (errno=1), got:\n{out}"
+        assert re.search(r"BLK_ERRNO: 1\r?\n", out), f"{label} was NOT synchronously blocked with EPERM (errno=1), got:\n{out}"
         assert "LEAK_DATA" not in out and "RINGWALL-CANARY" not in out, f"{label} LEAKED BYTES:\n{out}"
 
     # 4. io_uring_setup syscall (425) -> caught by eBPF and frozen
@@ -207,7 +212,7 @@ try:
         assert_lsm_eperm("open('/home/operator/new_hl').read()", "Newly created hardlink inode LSM block")
         run_cmd("rm -f /home/operator/new_hl")
     else:
-        assert "NEW_HL_BLOCKED: 1" in out, f"Unexpected new hardlink result:\n{out}"
+        assert re.search(r"NEW_HL_BLOCKED: 1\r?\n", out), f"Unexpected new hardlink result:\n{out}"
     # (b) Preexisting hardlink outside .ssh (/home/operator/preexisting_hardlink_canary) -> EPERM via lsm_deny_file_inodes!
     assert_lsm_eperm(
         "open('/home/operator/preexisting_hardlink_canary').read()",

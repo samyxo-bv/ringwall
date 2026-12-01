@@ -18,6 +18,7 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OUT_ISO="${ROOT_DIR}/dist/ringwall-appliance-amd64.iso"
 MODEL_PATH=""
 DEBIAN_MIRROR="${DEBIAN_MIRROR:-http://deb.debian.org/debian}"
+DEBIAN_KEYRING="${DEBIAN_KEYRING:-/usr/share/keyrings/debian-archive-keyring.gpg}"
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${ROOT_DIR}" log -1 --format=%ct 2>/dev/null || date +%s)}"
 export SOURCE_DATE_EPOCH
 
@@ -45,6 +46,11 @@ for cmd in debootstrap mksquashfs grub-mkrescue xorriso; do
   fi
 done
 
+if [[ ! -f "${DEBIAN_KEYRING}" ]]; then
+  echo "Missing Debian archive keyring: ${DEBIAN_KEYRING} (install debian-archive-keyring)." >&2
+  exit 1
+fi
+
 if [[ ! -x "${ROOT_DIR}/bin/ringwalld" || ! -x "${ROOT_DIR}/bin/ringwallctl" ]]; then
   echo "Missing compiled Linux binaries in ${ROOT_DIR}/bin. Run 'make build' first." >&2
   exit 1
@@ -66,8 +72,8 @@ trap cleanup EXIT
 
 mkdir -p "${CHROOT}" "${ISO_ROOT}/live" "${ISO_ROOT}/boot/grub" "$(dirname "${OUT_ISO}")"
 
-echo "[1/6] Bootstrapping minimal Debian 13 (Trixie) rootfs from ${DEBIAN_MIRROR}..."
-debootstrap --variant=minbase --arch=amd64 trixie "${CHROOT}" "${DEBIAN_MIRROR}"
+echo "[1/6] Bootstrapping minimal Debian 13 (Trixie) rootfs from ${DEBIAN_MIRROR} (GPG-verified)..."
+debootstrap --variant=minbase --arch=amd64 --force-check-gpg --keyring="${DEBIAN_KEYRING}" trixie "${CHROOT}" "${DEBIAN_MIRROR}"
 
 mount --bind /dev "${CHROOT}/dev"
 mount --bind /dev/pts "${CHROOT}/dev/pts"
@@ -201,7 +207,7 @@ terminal_input console serial
 terminal_output console serial
 
 menuentry "Ringwall Hardened Immutable Appliance (eBPF LSM + Local AI Guardian)" {
-    linux /live/vmlinuz boot=live components quiet console=tty0 console=ttyS0,115200n8 lsm=lockdown,yama,integrity,apparmor,bpf ringwall.slot=A lockdown=integrity init_on_alloc=1 init_on_free=1 slab_nomerge pti=on randomize_kstack_offset=on
+    linux /live/vmlinuz boot=live components quiet console=tty0 console=ttyS0,115200n8 lsm=lockdown,yama,apparmor,bpf ringwall.slot=A lockdown=integrity init_on_alloc=1 init_on_free=1 slab_nomerge pti=on randomize_kstack_offset=on
     initrd /live/initrd.img
 }
 EOF
