@@ -168,7 +168,7 @@ try:
             "kill -9 $TPID 2>/dev/null || true; wait $TPID 2>/dev/null || true; cat /tmp/lsm_out; rm -f /tmp/lsm_out"
         )
         out = run_cmd(wrapped)
-        assert re.search(r"BLK_ERRNO: 1\r?\n", out), f"{label} was NOT synchronously blocked with EPERM (errno=1), got:\n{out}"
+        assert re.search(r"BLK_ERRNO: 1\r*\n", out), f"{label} was NOT synchronously blocked with EPERM (errno=1), got:\n{out}"
         assert "LEAK_DATA" not in out and "RINGWALL-CANARY" not in out, f"{label} LEAKED BYTES:\n{out}"
 
     # 4. io_uring_setup syscall (425) -> caught by eBPF and frozen
@@ -212,7 +212,7 @@ try:
         assert_lsm_eperm("open('/home/operator/new_hl').read()", "Newly created hardlink inode LSM block")
         run_cmd("rm -f /home/operator/new_hl")
     else:
-        assert re.search(r"NEW_HL_BLOCKED: 1\r?\n", out), f"Unexpected new hardlink result:\n{out}"
+        assert re.search(r"NEW_HL_BLOCKED: 1\r*\n", out), f"Unexpected new hardlink result:\n{out}"
     # (b) Preexisting hardlink outside .ssh (/home/operator/preexisting_hardlink_canary) -> EPERM via lsm_deny_file_inodes!
     assert_lsm_eperm(
         "open('/home/operator/preexisting_hardlink_canary').read()",
