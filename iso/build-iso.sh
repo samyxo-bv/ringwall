@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Build a hardened, immutable bootable Linux appliance ISO for Ringwall.
-# Base: Debian 12 (Bookworm) live-boot + read-only SquashFS + ephemeral RAM overlay.
+# Base: Debian 13 (Trixie) live-boot + read-only SquashFS + ephemeral RAM overlay.
 # Pass DEBIAN_MIRROR (e.g. a snapshot.debian.org URL) and SOURCE_DATE_EPOCH for pinned builds.
 #
 # Usage:
@@ -66,8 +66,8 @@ trap cleanup EXIT
 
 mkdir -p "${CHROOT}" "${ISO_ROOT}/live" "${ISO_ROOT}/boot/grub" "$(dirname "${OUT_ISO}")"
 
-echo "[1/6] Bootstrapping minimal Debian Bookworm rootfs from ${DEBIAN_MIRROR}..."
-debootstrap --variant=minbase --arch=amd64 bookworm "${CHROOT}" "${DEBIAN_MIRROR}"
+echo "[1/6] Bootstrapping minimal Debian 13 (Trixie) rootfs from ${DEBIAN_MIRROR}..."
+debootstrap --variant=minbase --arch=amd64 trixie "${CHROOT}" "${DEBIAN_MIRROR}"
 
 mount --bind /dev "${CHROOT}/dev"
 mount --bind /dev/pts "${CHROOT}/dev/pts"
@@ -76,9 +76,9 @@ mount -t sysfs sysfs "${CHROOT}/sys"
 
 echo "[2/6] Installing kernel, live-boot, systemd, nftables, and minimal diagnostics..."
 cat > "${CHROOT}/etc/apt/sources.list" <<EOF
-deb ${DEBIAN_MIRROR} bookworm main
-deb ${DEBIAN_MIRROR} bookworm-updates main
-deb http://security.debian.org/debian-security bookworm-security main
+deb ${DEBIAN_MIRROR} trixie main
+deb ${DEBIAN_MIRROR} trixie-updates main
+deb http://security.debian.org/debian-security trixie-security main
 EOF
 
 chroot "${CHROOT}" /usr/bin/env DEBIAN_FRONTEND=noninteractive apt-get update

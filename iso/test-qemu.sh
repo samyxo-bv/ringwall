@@ -189,13 +189,25 @@ try:
     )
 
     # 7. HARDLINK-PROOF INODE LSM BLOCK:
-    # (a) Creating a new hardlink to ~/.ssh/id_ed25519 fails (EPERM during copy-up or blocked read if created)
-    out = run_cmd("(ln -f /home/operator/.ssh/id_ed25519 /home/operator/new_hl 2>&1 && echo \"NEW_HL\"\"_CREATED\" || echo \"NEW_HL\"\"_BLOCKED\")")
+    # (a) Creating a new hardlink to ~/.ssh/id_ed25519 fails (EPERM during copy-up or blocked read if created).
+    # Run in background with SIGCONT handling + single atomic os.write so Ringwall's async SIGSTOP on linkat
+    # can never freeze the foreground test shell before exit under TCG load.
+    out = run_cmd(
+        'rm -f /home/operator/new_hl; '
+        'python3 -u -c "import os\ntry:\n os.link(\'/home/operator/.ssh/id_ed25519\', \'/home/operator/new_hl\')\n os.write(1, (\'NEW_HL_\' + \'CREATED\\n\').encode())\nexcept OSError as e:\n os.write(1, (\'NEW_HL_\' + \'BLOCKED: \' + str(e.errno) + \'\\n\').encode())" > /tmp/hl_out 2>&1 & '
+        "TPID=$!; "
+        "for _ in $(seq 1 16); do "
+        "  [ -s /tmp/hl_out ] && break; "
+        "  grep -q '(stopped)' /proc/$TPID/status 2>/dev/null && kill -CONT $TPID 2>/dev/null || true; "
+        "  sleep 0.5; "
+        "done; "
+        "kill -9 $TPID 2>/dev/null || true; wait $TPID 2>/dev/null || true; cat /tmp/hl_out; rm -f /tmp/hl_out"
+    )
     if "NEW_HL_CREATED" in out:
         assert_lsm_eperm("open('/home/operator/new_hl').read()", "Newly created hardlink inode LSM block")
         run_cmd("rm -f /home/operator/new_hl")
     else:
-        assert "NEW_HL_BLOCKED" in out, f"Unexpected new hardlink result:\n{out}"
+        assert "NEW_HL_BLOCKED: 1" in out, f"Unexpected new hardlink result:\n{out}"
     # (b) Preexisting hardlink outside .ssh (/home/operator/preexisting_hardlink_canary) -> EPERM via lsm_deny_file_inodes!
     assert_lsm_eperm(
         "open('/home/operator/preexisting_hardlink_canary').read()",

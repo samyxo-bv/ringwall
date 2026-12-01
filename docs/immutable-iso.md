@@ -1,6 +1,6 @@
 # Immutable Hardened Appliance ISO
 
-Ringwall ships an automated builder (`iso/build-iso.sh`) and a headless QEMU live-attack verification suite (`iso/test-qemu.sh`) that produce a ~194 MB hybrid **BIOS + UEFI** bootable Linux appliance ISO based on minimal Debian Bookworm.
+Ringwall ships an automated builder (`iso/build-iso.sh`) and a headless QEMU live-attack verification suite (`iso/test-qemu.sh`) that produce a compact hybrid **BIOS + UEFI** bootable Linux appliance ISO based on minimal Debian 13 (Trixie).
 
 ---
 
@@ -79,7 +79,7 @@ Inside the booted appliance (as unprivileged `operator`):
 Verify the target block device carefully (e.g. `lsblk`) before writing:
 
 ```bash
-sudo dd if=ringwall-v0.2.0-appliance-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync
+sudo dd if=ringwall-v0.2.1-appliance-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
 ---

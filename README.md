@@ -1,6 +1,6 @@
 # Ringwall
 
-**by [Samyxo](https://www.samyxo.nl/)** &bull; [Project Website](https://samyxo-bv.github.io/ringwall/) &bull; [v0.2.0 Release](https://github.com/samyxo-bv/ringwall/releases/tag/v0.2.0) &bull; [Discussions](https://github.com/samyxo-bv/ringwall/discussions)
+**by [Samyxo](https://www.samyxo.nl/)** &bull; [Project Website](https://samyxo-bv.github.io/ringwall/) &bull; [v0.2.1 Release](https://github.com/samyxo-bv/ringwall/releases/tag/v0.2.1) &bull; [Discussions](https://github.com/samyxo-bv/ringwall/discussions)
 
 [![CI](https://github.com/samyxo-bv/ringwall/actions/workflows/ci.yml/badge.svg)](https://github.com/samyxo-bv/ringwall/actions/workflows/ci.yml)
 [![Security Scan](https://github.com/samyxo-bv/ringwall/actions/workflows/security-scan.yml/badge.svg)](https://github.com/samyxo-bv/ringwall/actions/workflows/security-scan.yml)
@@ -29,10 +29,10 @@
 
 ## Quick Start (Choose One Path)
 
-### Option A — Prebuilt Linux Release (`v0.2.0`)
+### Option A — Prebuilt Linux Release (`v0.2.1`)
 
 ```bash
-VERSION=v0.2.0
+VERSION=v0.2.1
 BASE="https://github.com/samyxo-bv/ringwall/releases/download/${VERSION}"
 curl -fsSLO "${BASE}/ringwall-${VERSION}-linux-amd64.tar.gz"
 curl -fsSLO "${BASE}/SHA256SUMS.txt"
@@ -51,11 +51,11 @@ make build                  # compiles ebpf/ringwall.bpf.c + static binaries wit
 sudo ./packaging/install.sh # installs binaries, policies, sysctl profile & ringwalld.service
 ```
 
-### Option C — Boot the Immutable Appliance ISO (`194 MB`)
+### Option C — Boot the Immutable Appliance ISO (Debian 13 Trixie)
 
 ```bash
-curl -fsSLO https://github.com/samyxo-bv/ringwall/releases/download/v0.2.0/ringwall-v0.2.0-appliance-amd64.iso
-qemu-system-x86_64 -m 1536 -smp 2 -nographic -cdrom ringwall-v0.2.0-appliance-amd64.iso -boot d
+curl -fsSLO https://github.com/samyxo-bv/ringwall/releases/download/v0.2.1/ringwall-v0.2.1-appliance-amd64.iso
+qemu-system-x86_64 -m 1536 -smp 2 -nographic -cdrom ringwall-v0.2.1-appliance-amd64.iso -boot d
 ```
 
 ### First Checks After Install

@@ -10,16 +10,16 @@ This guide walks you through installing Ringwall on a Linux host or booting the 
 |---|---|---|
 | **1. Prebuilt Linux release tarball** | Fastest setup on Debian/Ubuntu/Linux servers & workstations | Static `ringwalld` + `ringwallctl` (with embedded eBPF bytecode), policies, systemd unit, sysctl profile, `nftables.conf` |
 | **2. Build from source** | Custom policies, auditing the build, or non-x86_64 builds | Compiled directly from `ebpf/ringwall.bpf.c` + Go 1.26+ source |
-| **3. Bootable Immutable ISO (`194 MB`)** | Airgapped bastion, AI-agent sandbox VM, or live security appliance | Read-only Debian Bookworm SquashFS with `lsm=lockdown,yama,integrity,apparmor,bpf` pre-enabled |
+| **3. Bootable Immutable ISO** | Airgapped bastion, AI-agent sandbox VM, or live security appliance | Read-only Debian 13 (Trixie) SquashFS with `lsm=lockdown,yama,integrity,apparmor,bpf` pre-enabled |
 
 ---
 
 ## Option 1: Install from the Prebuilt Release Tarball (Recommended)
 
-Download the latest release (`v0.2.0`) and verify its SHA-256 checksum first:
+Download the latest release (`v0.2.1`) and verify its SHA-256 checksum first:
 
 ```bash
-VERSION=v0.2.0
+VERSION=v0.2.1
 BASE="https://github.com/samyxo-bv/ringwall/releases/download/${VERSION}"
 
 curl -fsSLO "${BASE}/ringwall-${VERSION}-linux-amd64.tar.gz"
@@ -71,7 +71,7 @@ sudo ./packaging/install.sh
 ## Option 3: Boot the Immutable Appliance ISO in QEMU or on Hardware
 
 ```bash
-VERSION=v0.2.0
+VERSION=v0.2.1
 BASE="https://github.com/samyxo-bv/ringwall/releases/download/${VERSION}"
 
 curl -fsSLO "${BASE}/ringwall-${VERSION}-appliance-amd64.iso"
