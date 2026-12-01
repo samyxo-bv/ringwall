@@ -9,7 +9,7 @@ This guide walks you through installing Ringwall on a Linux host or booting the 
 | Path | Best for | What you get |
 |---|---|---|
 | **1. Prebuilt Linux release tarball** | Fastest setup on Debian/Ubuntu/Linux servers & workstations | Static `ringwalld` + `ringwallctl` (with embedded eBPF bytecode), policies, systemd unit, sysctl profile, `nftables.conf` |
-| **2. Build from source** | Custom policies, auditing the build, or non-x86_64 builds | Compiled directly from `ebpf/ringwall.bpf.c` + Go 1.25+ source |
+| **2. Build from source** | Custom policies, auditing the build, or non-x86_64 builds | Compiled directly from `ebpf/ringwall.bpf.c` + Go 1.26+ source |
 | **3. Bootable Immutable ISO (`194 MB`)** | Airgapped bastion, AI-agent sandbox VM, or live security appliance | Read-only Debian Bookworm SquashFS with `lsm=lockdown,yama,integrity,apparmor,bpf` pre-enabled |
 
 ---
@@ -46,7 +46,7 @@ What `packaging/install.sh` installs:
 ## Option 2: Build from Source
 
 ### Prerequisites (Debian / Ubuntu)
-- Go `1.25+` (CI builds and tests with Go `1.27`)
+- Go `1.26+` (CI builds and tests with Go `1.27`)
 - `clang`, `llvm`, `libbpf-dev`, `linux-libc-dev`, `make`
 
 ```bash

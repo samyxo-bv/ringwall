@@ -201,7 +201,7 @@ func (g *Guardian) TestModel(ctx context.Context, m config.AIModelConfig, apiKey
 	if DetectRefusal(rawText) {
 		res.RefusalFree = false
 		res.Error = "model refused defensive reverse-shell telemetry"
-		res.Advice = "This model is censored and refused our defensive security test. Switch to an abliterated local model (e.g. huihui_ai/qwen2.5-coder-abliterated:7b) or an uncensored API model (e.g. Venice.ai venice-uncensored-1-2)."
+		res.Advice = "This model is censored and refused our defensive security test. Switch to an abliterated local model (e.g. huihui_ai/qwen2.5-coder-abliterate:7b) or an uncensored API model (e.g. Venice.ai venice-uncensored-1-2)."
 		return res
 	}
 	res.RefusalFree = true

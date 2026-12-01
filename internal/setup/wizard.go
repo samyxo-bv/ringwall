@@ -71,8 +71,8 @@ func ProviderCatalog() []ProviderInfo {
 			NeedsAPIKey:     false,
 			DefaultEndpoint: "http://127.0.0.1:11434",
 			RecommendedModels: []string{
-				"huihui_ai/qwen2.5-coder-abliterated:7b",
-				"huihui_ai/qwen2.5-coder-abliterated:3b",
+				"huihui_ai/qwen2.5-coder-abliterate:7b",
+				"huihui_ai/qwen2.5-coder-abliterate:3b",
 				"dolphin-llama3:8b",
 				"qwen2.5-coder:3b",
 			},
@@ -80,7 +80,7 @@ func ProviderCatalog() []ProviderInfo {
 			Summary: "Best choice if your PC/server has 8–16 GB+ RAM or a GPU. Runs abliterated open-source models completely offline.",
 			QuickSteps: []string{
 				"Install Ollama from https://ollama.com/download (or 'curl -fsSL https://ollama.com/install.sh | sh').",
-				"Download an abliterated coder/security model: ollama pull huihui_ai/qwen2.5-coder-abliterated:7b",
+				"Download an abliterated coder/security model: ollama pull huihui_ai/qwen2.5-coder-abliterate:7b",
 				"Click 'Test Connection & Security Check' below to confirm it does not refuse threat alerts.",
 			},
 		},
@@ -95,7 +95,7 @@ func ProviderCatalog() []ProviderInfo {
 			DefaultEndpoint: "https://api.venice.ai/api/v1",
 			RecommendedModels: []string{
 				"venice-uncensored-1-2",
-				"hermes-3-llama-3.1-405b",
+				"deepseek-v4-1-flash-uncensored",
 			},
 			DocsURL: "https://venice.ai/settings/api",
 			Summary: "Easiest option if you don't have a strong GPU. Native uncensored models with private zero-retention API.",
@@ -115,8 +115,8 @@ func ProviderCatalog() []ProviderInfo {
 			NeedsAPIKey:     true,
 			DefaultEndpoint: "https://openrouter.ai/api/v1",
 			RecommendedModels: []string{
-				"cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
-				"nousresearch/hermes-3-llama-3.1-70b",
+				"cognitivecomputations/dolphin-mistral-24b-venice-edition",
+				"nousresearch/hermes-4-405b",
 			},
 			DocsURL: "https://openrouter.ai/keys",
 			Summary: "Flexible gateway to switch between multiple uncensored/Dolphin/Hermes models with a single API key.",
