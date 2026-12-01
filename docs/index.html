@@ -140,7 +140,7 @@
         <a href="#quickstart">Quick Start</a>
         <a href="#verification">Verification</a>
         <a href="#docs">Docs</a>
-        <a href="https://github.com/samyxo-bv/ringwall/releases/tag/v0.2.0">v0.2.0 Release</a>
+        <a href="https://github.com/samyxo-bv/ringwall/releases/tag/v0.2.1">v0.2.1 Release</a>
         <a href="https://github.com/samyxo-bv/ringwall">GitHub</a>
       </nav>
     </div>
@@ -148,13 +148,13 @@
 
   <main class="wrap">
     <div class="hero">
-      <div class="pill">Apache-2.0 Open Source &bull; v0.2.0 Live &bull; Go + C eBPF LSM</div>
+      <div class="pill">Apache-2.0 Open Source &bull; v0.2.1 Live &bull; Go + C eBPF LSM</div>
       <h1>Fail-closed Linux kernel enforcement for the AI-agent era.</h1>
       <p class="lead">
         <strong>Ringwall by Samyxo</strong> is a deterministic Linux eBPF LSM runtime guardian, automated CVE/KEV &amp; drift self-healer, optional uncensored local AI Guardian, and a live QEMU-verified bootable immutable ISO.
       </p>
       <div class="cta-row">
-        <a class="btn primary" href="https://github.com/samyxo-bv/ringwall/releases/tag/v0.2.0">Download v0.2.0 (Binaries &amp; 194 MB ISO)</a>
+        <a class="btn primary" href="https://github.com/samyxo-bv/ringwall/releases/tag/v0.2.1">Download v0.2.1 (Binaries &amp; Bootable ISO)</a>
         <a class="btn" href="https://github.com/samyxo-bv/ringwall">View Source on GitHub</a>
         <a class="btn" href="https://github.com/samyxo-bv/ringwall/blob/main/docs/getting-started.md">Getting Started</a>
       </div>
@@ -195,7 +195,7 @@
         <div class="card">
           <span class="badge-ok">Immutable Appliance</span>
           <h3>Read-Only SquashFS ISO</h3>
-          <p>Hybrid BIOS + UEFI Debian Bookworm ISO booted with <code>lsm=lockdown,yama,integrity,apparmor,bpf</code>, <code>lockdown=integrity</code>, default-deny <code>nftables</code>, locked accounts, no <code>sshd</code>, and Ed25519 A/B manifest verification tooling.</p>
+          <p>Hybrid BIOS + UEFI Debian 13 (Trixie) ISO booted with <code>lsm=lockdown,yama,apparmor,bpf</code>, <code>lockdown=integrity</code>, default-deny <code>nftables</code>, locked accounts, no <code>sshd</code>, and Ed25519 A/B manifest verification tooling.</p>
         </div>
         <div class="card">
           <span class="badge-ok">Tamper-Evident Control Plane</span>
@@ -207,7 +207,7 @@
 
     <section id="quickstart">
       <h2>Quick Start (Any Linux Host)</h2>
-      <pre>VERSION=v0.2.0
+      <pre>VERSION=v0.2.1
 BASE="https://github.com/samyxo-bv/ringwall/releases/download/${VERSION}"
 curl -fsSLO "${BASE}/ringwall-${VERSION}-linux-amd64.tar.gz"
 curl -fsSLO "${BASE}/SHA256SUMS.txt"
@@ -246,7 +246,7 @@ sudo ringwallctl verify-log   # Verify SHA-256 audit hash chain</pre>
 
   <footer class="wrap">
     <div>Built and open-sourced under Apache-2.0 by <a href="https://www.samyxo.nl/">Samyxo B.V.</a></div>
-    <div><a href="https://github.com/samyxo-bv/ringwall">github.com/samyxo-bv/ringwall</a> &bull; <a href="https://github.com/samyxo-bv/ringwall/releases/tag/v0.2.0">Release v0.2.0</a></div>
+    <div><a href="https://github.com/samyxo-bv/ringwall">github.com/samyxo-bv/ringwall</a> &bull; <a href="https://github.com/samyxo-bv/ringwall/releases/tag/v0.2.1">Release v0.2.1</a></div>
   </footer>
 </body>
 </html>

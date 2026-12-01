@@ -1,6 +1,6 @@
 # Immutable Hardened Appliance ISO
 
-Ringwall ships an automated builder (`iso/build-iso.sh`) and a headless QEMU live-attack verification suite (`iso/test-qemu.sh`) that produce a ~194 MB hybrid **BIOS + UEFI** bootable Linux appliance ISO based on minimal Debian Bookworm.
+Ringwall ships an automated builder (`iso/build-iso.sh`) and a headless QEMU live-attack verification suite (`iso/test-qemu.sh`) that produce a compact hybrid **BIOS + UEFI** bootable Linux appliance ISO based on minimal Debian 13 (Trixie).
 
 ---
 
@@ -9,7 +9,7 @@ Ringwall ships an automated builder (`iso/build-iso.sh`) and a headless QEMU liv
 - **Read-only SquashFS root filesystem + ephemeral RAM overlay:** runtime modifications live only in RAM and are wiped cleanly on reboot.
 - **Synchronous eBPF LSM enabled in GRUB boot parameters:**
   ```text
-  lsm=lockdown,yama,integrity,apparmor,bpf ringwall.slot=A lockdown=integrity init_on_alloc=1 init_on_free=1 slab_nomerge pti=on randomize_kstack_offset=on
+  lsm=lockdown,yama,apparmor,bpf ringwall.slot=A lockdown=integrity init_on_alloc=1 init_on_free=1 slab_nomerge pti=on randomize_kstack_offset=on
   ```
 - **Kernel sysctl profile (`/etc/sysctl.d/99-ringwall.conf`):** enables `kernel.kptr_restrict=2`, `kernel.dmesg_restrict=1`, `kernel.unprivileged_bpf_disabled=1`, `-kernel.unprivileged_userns_clone=0`, `net.core.bpf_jit_harden=2`, `kernel.yama.ptrace_scope=2`, `kernel.sysrq=0`, `-kernel.io_uring_disabled=2`, `fs.protected_hardlinks=1`, `fs.protected_symlinks=1`, `fs.suid_dumpable=0`, and IPv4/IPv6 redirect hardening.
 - **Default-deny `nftables` firewall:** `packaging/nftables.conf` is pre-installed and `enforcer.enable_nftables: true` is automatically enabled inside the ISO.
@@ -26,7 +26,7 @@ Ringwall ships an automated builder (`iso/build-iso.sh`) and a headless QEMU liv
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
   clang llvm libbpf-dev linux-libc-dev make \
-  debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin \
+  debootstrap debian-archive-keyring squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin \
   mtools dosfstools qemu-system-x86 python3
 ```
 
@@ -79,7 +79,7 @@ Inside the booted appliance (as unprivileged `operator`):
 Verify the target block device carefully (e.g. `lsblk`) before writing:
 
 ```bash
-sudo dd if=ringwall-v0.2.0-appliance-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync
+sudo dd if=ringwall-v0.2.1-appliance-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
 ---

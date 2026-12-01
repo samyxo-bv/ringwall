@@ -107,8 +107,8 @@ Official GitHub Releases are signed with the Ringwall Ed25519 release key. The p
 Verify an official release manifest (`v0.2.0` and later):
 
 ```bash
-curl -fsSLO https://github.com/samyxo-bv/ringwall/releases/download/v0.2.0/ringwall-v0.2.0-ab-manifest.json
-ringwallctl ab-verify packaging/ringwall-release.pub ringwall-v0.2.0-ab-manifest.json v0.1.0
+curl -fsSLO https://github.com/samyxo-bv/ringwall/releases/download/v0.2.1/ringwall-v0.2.1-ab-manifest.json
+ringwallctl ab-verify packaging/ringwall-release.pub ringwall-v0.2.1-ab-manifest.json v0.2.0
 ```
 
 ### Generating Your Own Keys, Signing & Verifying Custom Releases
