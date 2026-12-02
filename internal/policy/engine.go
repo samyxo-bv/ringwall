@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -35,18 +36,28 @@ type Rule struct {
 }
 
 type MatchSpec struct {
-	EventTypes       []model.EventType `yaml:"event_types,omitempty"`
-	CommIn           []string          `yaml:"comm_in,omitempty"`
-	ExePaths         []string          `yaml:"exe_paths,omitempty"`
-	ExcludeExePaths  []string          `yaml:"exclude_exe_paths,omitempty"`
-	PathGlobs        []string          `yaml:"path_globs,omitempty"`
-	ExcludePathGlobs []string          `yaml:"exclude_path_globs,omitempty"`
-	CmdlineRegex     []string          `yaml:"cmdline_regex,omitempty"`
-	DestructiveRM    bool              `yaml:"destructive_rm,omitempty"`
-	AncestorAny      []string          `yaml:"ancestor_any,omitempty"`
-	RequireWrite     bool              `yaml:"require_write,omitempty"`
-	DstPorts         []uint16          `yaml:"dst_ports,omitempty"`
-	DstIPNotPrivate  bool              `yaml:"dst_ip_not_private,omitempty"`
+	EventTypes      []model.EventType `yaml:"event_types,omitempty"`
+	CommIn          []string          `yaml:"comm_in,omitempty"`
+	ExePaths        []string          `yaml:"exe_paths,omitempty"`
+	ExcludeExePaths []string          `yaml:"exclude_exe_paths,omitempty"`
+	// ExcludeParentExePaths exempts events whose DIRECT parent (Ancestry[0]) runs from one of these
+	// exact canonical executable paths. Never matches comm or argv.
+	ExcludeParentExePaths []string `yaml:"exclude_parent_exe_paths,omitempty"`
+	// SubcommandIn matches the first positional argv token after argv[0] (leading "-" options are
+	// skipped, and the token right after "--" is the subcommand), case-insensitively.
+	SubcommandIn []string `yaml:"subcommand_in,omitempty"`
+	// Argv0MinLen matches exec events whose argv[0] is at least this many bytes. The eBPF probe
+	// truncates each argv entry (ARG_MAX_LEN-1 = 127 bytes), so 127 detects a possibly truncated
+	// argv[0] that could hide a multicall name behind a long path prefix.
+	Argv0MinLen      int      `yaml:"argv0_min_len,omitempty"`
+	PathGlobs        []string `yaml:"path_globs,omitempty"`
+	ExcludePathGlobs []string `yaml:"exclude_path_globs,omitempty"`
+	CmdlineRegex     []string `yaml:"cmdline_regex,omitempty"`
+	DestructiveRM    bool     `yaml:"destructive_rm,omitempty"`
+	AncestorAny      []string `yaml:"ancestor_any,omitempty"`
+	RequireWrite     bool     `yaml:"require_write,omitempty"`
+	DstPorts         []uint16 `yaml:"dst_ports,omitempty"`
+	DstIPNotPrivate  bool     `yaml:"dst_ip_not_private,omitempty"`
 }
 
 type allowEntry struct {
@@ -88,6 +99,9 @@ func NewEngine(rules []Rule) (*Engine, error) {
 		}
 		if r.Severity == "" {
 			r.Severity = model.SeverityMedium
+		}
+		if r.Match.Argv0MinLen < 0 {
+			return nil, fmt.Errorf("rule %s invalid argv0_min_len %d", r.ID, r.Match.Argv0MinLen)
 		}
 		for _, expr := range r.Match.CmdlineRegex {
 			re, err := regexp.Compile(expr)
@@ -366,6 +380,23 @@ func matchesRule(r *Rule, ev model.Event) bool {
 		}
 	}
 
+	if len(m.ExcludeParentExePaths) > 0 && len(ev.Ancestry) > 0 && ev.Ancestry[0].Exe != "" {
+		parent := cleanSlash(ev.Ancestry[0].Exe)
+		for _, allowed := range m.ExcludeParentExePaths {
+			if parent == cleanSlash(allowed) {
+				return false
+			}
+		}
+	}
+
+	if m.Argv0MinLen > 0 && (len(ev.Argv) == 0 || len(ev.Argv[0]) < m.Argv0MinLen) {
+		return false
+	}
+
+	if len(m.SubcommandIn) > 0 && !matchesSubcommand(m.SubcommandIn, ev) {
+		return false
+	}
+
 	// Exact canonical executable match (used by zero-day virtual patches to contain vulnerable binaries).
 	if len(m.ExePaths) > 0 {
 		ok := false
@@ -381,14 +412,26 @@ func matchesRule(r *Rule, ev model.Event) bool {
 	}
 
 	commLower := strings.ToLower(ev.Comm)
-	exeBase := strings.ToLower(filepath.Base(ev.Exe))
+	exeBase := strings.ToLower(path.Base(ev.Exe))
 
 	if len(m.CommIn) > 0 {
+		// For exec events also match the invoked path basename and argv[0] basename, so a
+		// multi-call binary reached through a symlink (modprobe/insmod -> kmod) cannot hide
+		// behind the resolved executable name.
+		names := []string{commLower, exeBase}
+		if ev.Type == model.EventExec {
+			names = append(names, execNameCandidates(ev)...)
+		}
 		ok := false
 		for _, c := range m.CommIn {
 			cL := strings.ToLower(c)
-			if commLower == cL || exeBase == cL {
-				ok = true
+			for _, n := range names {
+				if n == cL {
+					ok = true
+					break
+				}
+			}
+			if ok {
 				break
 			}
 		}
@@ -485,6 +528,77 @@ func matchesRule(r *Rule, ev model.Event) bool {
 // IsDestructiveRM parses tokenized argv (plus kernel Cmdline and /proc/<pid>/cmdline when argv > 8)
 // to detect recursive rm targeting critical system roots or a user's home root, including
 // GNU abbreviations (--r, --rec), --, -Rf, /bin/rm, and relative targets resolved against ev.Cwd.
+// execNameCandidates returns lowercase POSIX basenames of ev.RawPath (the path as invoked, before
+// symlink resolution), ev.Path and ev.Argv[0], skipping empty or degenerate values. Telemetry paths
+// are always Linux paths, so the "path" package is used rather than "path/filepath".
+func execNameCandidates(ev model.Event) []string {
+	var out []string
+	add := func(p string) {
+		if p == "" {
+			return
+		}
+		b := path.Base(p)
+		if b == "." || b == "/" || b == ".." {
+			return
+		}
+		out = append(out, strings.ToLower(b))
+	}
+	add(ev.RawPath)
+	add(ev.Path)
+	if len(ev.Argv) > 0 {
+		add(ev.Argv[0])
+	}
+	// The kernel argv[0] is truncated at 127 bytes; /proc cmdline carries the full value.
+	if f := strings.Fields(ev.ProcCmdline); len(f) > 0 {
+		add(f[0])
+	}
+	return out
+}
+
+// firstSubcommand returns the first positional token after argv[0], skipping leading options.
+// Mirrors getopt_long with a leading "+": parsing stops at the first non-option, and "--" ends
+// option parsing so the following token is the subcommand.
+func firstSubcommand(tokens []string) string {
+	for i := 1; i < len(tokens); i++ {
+		t := tokens[i]
+		if t == "--" {
+			if i+1 < len(tokens) {
+				return strings.ToLower(tokens[i+1])
+			}
+			return ""
+		}
+		if strings.HasPrefix(t, "-") && t != "-" {
+			continue
+		}
+		return strings.ToLower(t)
+	}
+	return ""
+}
+
+// matchesSubcommand checks every available argv view (kernel argv, /proc cmdline, kernel cmdline)
+// so truncation or splitting differences cannot hide the subcommand.
+func matchesSubcommand(want []string, ev model.Event) bool {
+	views := [][]string{ev.Argv}
+	if ev.ProcCmdline != "" {
+		views = append(views, strings.Fields(ev.ProcCmdline))
+	}
+	if ev.Cmdline != "" {
+		views = append(views, strings.Fields(ev.Cmdline))
+	}
+	for _, v := range views {
+		sub := firstSubcommand(v)
+		if sub == "" {
+			continue
+		}
+		for _, w := range want {
+			if sub == strings.ToLower(w) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func IsDestructiveRM(ev model.Event) bool {
 	checkShellScript := func(script, cwd string) bool {
 		// Split simple shell command chains on &&, ||, ; so `cd / && rm -r usr` tracks cwd.
@@ -497,10 +611,10 @@ func IsDestructiveRM(ev model.Event) bool {
 			}
 			if fields[0] == "cd" && len(fields) >= 2 {
 				dest := fields[1]
-				if strings.HasPrefix(filepath.ToSlash(dest), "/") {
+				if strings.HasPrefix(dest, "/") {
 					curCwd = cleanSlash(dest)
 				} else if curCwd != "" {
-					curCwd = cleanSlash(strings.TrimRight(filepath.ToSlash(curCwd), "/") + "/" + dest)
+					curCwd = cleanSlash(strings.TrimRight(curCwd, "/") + "/" + dest)
 				}
 				continue
 			}
@@ -549,8 +663,8 @@ func checkRMTokens(tokens []string, exe, cwd string) bool {
 	if len(tokens) < 2 {
 		return false
 	}
-	prog := strings.ToLower(filepath.Base(filepath.ToSlash(tokens[0])))
-	exeBase := strings.ToLower(filepath.Base(filepath.ToSlash(exe)))
+	prog := strings.ToLower(path.Base(tokens[0]))
+	exeBase := strings.ToLower(path.Base(exe))
 	if prog != "rm" && exeBase != "rm" {
 		return false
 	}
@@ -605,9 +719,9 @@ func checkRMTokens(tokens []string, exe, cwd string) bool {
 			return true
 		}
 		candidate := raw
-		if !strings.HasPrefix(filepath.ToSlash(candidate), "/") && !strings.HasPrefix(candidate, "~") && !strings.HasPrefix(candidate, "$") {
+		if !strings.HasPrefix(candidate, "/") && !strings.HasPrefix(candidate, "~") && !strings.HasPrefix(candidate, "$") {
 			if cwd != "" {
-				candidate = strings.TrimRight(filepath.ToSlash(cwd), "/") + "/" + candidate
+				candidate = strings.TrimRight(cwd, "/") + "/" + candidate
 			}
 		}
 		cleaned := cleanSlash(candidate)
@@ -641,7 +755,7 @@ func checkRMTokens(tokens []string, exe, cwd string) bool {
 func matchesAnyAncestor(needles []string, ev model.Event) bool {
 	check := func(comm, exe, cmdline string) bool {
 		cL := strings.ToLower(comm)
-		eL := strings.ToLower(filepath.Base(exe))
+		eL := strings.ToLower(path.Base(exe))
 		cmdL := strings.ToLower(cmdline)
 		for _, n := range needles {
 			nL := strings.ToLower(n)
@@ -672,7 +786,6 @@ func isPublicIP(ipStr string) bool {
 }
 
 func cleanSlash(p string) string {
-	p = filepath.ToSlash(p)
 	isAbs := strings.HasPrefix(p, "/")
 	parts := strings.Split(p, "/")
 	stack := make([]string, 0, len(parts))
@@ -704,8 +817,8 @@ func matchGlob(pattern, value string) bool {
 	if pattern == "" || value == "" {
 		return false
 	}
-	normPat := filepath.ToSlash(pattern)
-	normVal := filepath.ToSlash(value)
+	normPat := pattern
+	normVal := value
 	return matchSegments(strings.Split(normPat, "/"), strings.Split(normVal, "/"))
 }
 
@@ -726,7 +839,7 @@ func matchSegments(pat, val []string) bool {
 		if len(val) == 0 {
 			return false
 		}
-		matched, err := filepath.Match(pat[0], val[0])
+		matched, err := path.Match(pat[0], val[0])
 		if err != nil || !matched {
 			return false
 		}

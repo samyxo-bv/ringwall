@@ -97,16 +97,55 @@ rules:
         - '**/.ssh/authorized_keys2'
 
   - id: RW-CORE-006
-    name: Kernel module insertion attempt
+    name: Kernel module utility execution
     category: core-hardening
     severity: critical
     action: freeze
     mitre: T1547.006
-    description: Flags insmod or modprobe invocations outside systemd-udevd.
+    description: Flags insmod, modprobe, or rmmod execution (matched on comm, resolved exe, invoked path, and argv[0] basenames, so kmod symlinks and spoofed argv[0] cannot hide) unless spawned directly by systemd-udevd. Covers userland module utilities only; kernel-level unsigned module loading on the appliance ISO is blocked in-kernel by lockdown=integrity.
     match:
       event_types: [exec]
-      comm_in: [insmod, modprobe]
+      comm_in: [insmod, modprobe, rmmod]
       exclude_exe_paths:
+        - '/usr/lib/systemd/systemd-udevd'
+        - '/lib/systemd/systemd-udevd'
+      exclude_parent_exe_paths:
+        - '/usr/lib/systemd/systemd-udevd'
+        - '/lib/systemd/systemd-udevd'
+
+  - id: RW-CORE-006B
+    name: Direct kmod module insert, load, or remove
+    category: core-hardening
+    severity: critical
+    action: freeze
+    mitre: T1547.006
+    description: Flags kmod invoked directly with the insert, load, or remove subcommand (option flags and "--" are skipped when locating the subcommand) unless spawned directly by systemd-udevd. kmod list and static-nodes stay allowed.
+    match:
+      event_types: [exec]
+      comm_in: [kmod]
+      subcommand_in: [insert, load, remove]
+      exclude_exe_paths:
+        - '/usr/lib/systemd/systemd-udevd'
+        - '/lib/systemd/systemd-udevd'
+      exclude_parent_exe_paths:
+        - '/usr/lib/systemd/systemd-udevd'
+        - '/lib/systemd/systemd-udevd'
+
+  - id: RW-CORE-006C
+    name: kmod invoked with oversized argv[0]
+    category: core-hardening
+    severity: critical
+    action: freeze
+    mitre: T1547.006
+    description: Freezes kmod when argv[0] is 127 bytes or longer. The eBPF probe truncates argv entries at 127 bytes, so a long argv[0] prefix could hide a modprobe or rmmod multicall name; no legitimate kmod invocation uses such an argv[0]. Exempt when spawned directly by systemd-udevd.
+    match:
+      event_types: [exec]
+      comm_in: [kmod]
+      argv0_min_len: 127
+      exclude_exe_paths:
+        - '/usr/lib/systemd/systemd-udevd'
+        - '/lib/systemd/systemd-udevd'
+      exclude_parent_exe_paths:
         - '/usr/lib/systemd/systemd-udevd'
         - '/lib/systemd/systemd-udevd'
 
