@@ -2,6 +2,7 @@
 package policy
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/samyxo-bv/ringwall/internal/model"
@@ -218,5 +219,52 @@ func TestCmdlineRegexMatchesBothKernelCmdlineAndProcCmdline(t *testing.T) {
 	}
 	if matches, act, _ := eng.Evaluate(ev2); len(matches) != 1 || act != model.ActionKill {
 		t.Fatalf("expected ProcCmdline match for >8-arg execve, got matches=%d act=%s", len(matches), act)
+	}
+}
+
+func hasRule(matches []model.PolicyMatch, id string) bool {
+	for _, m := range matches {
+		if m.RuleID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func TestCore006KmodSymlinkAndArgv0Variants(t *testing.T) {
+	eng, err := LoadDirs([]string{"../../policies"})
+	if err != nil {
+		t.Fatalf("LoadDirs: %v", err)
+	}
+
+	cases := []struct {
+		name string
+		ev   model.Event
+		want bool
+	}{
+		{"modprobe symlink resolved to kmod (path basename)", model.Event{Type: model.EventExec, PID: 100, Comm: "bash", Exe: "/usr/bin/kmod", Path: "/usr/sbin/modprobe", Argv: []string{"modprobe", "evil_rootkit"}}, true},
+		{"insmod symlink resolved to kmod (path basename)", model.Event{Type: model.EventExec, PID: 101, Comm: "bash", Exe: "/usr/bin/kmod", Path: "/usr/sbin/insmod", Argv: []string{"insmod", "/tmp/evil.ko"}}, true},
+		{"kmod insert", model.Event{Type: model.EventExec, PID: 102, Comm: "bash", Exe: "/usr/bin/kmod", Path: "/usr/bin/kmod", Argv: []string{"/usr/bin/kmod", "insert", "/tmp/evil.ko"}}, true},
+		{"argv0 insmod, exe kmod only", model.Event{Type: model.EventExec, PID: 103, Comm: "bash", Exe: "/usr/bin/kmod", Path: "/usr/bin/kmod", Argv: []string{"insmod", "/tmp/evil.ko"}}, true},
+		{"argv0 modprobe, exe kmod only", model.Event{Type: model.EventExec, PID: 104, Comm: "bash", Exe: "/usr/bin/kmod", Path: "/usr/bin/kmod", Argv: []string{"modprobe", "evil"}}, true},
+		{"empty path and argv must not panic or match", model.Event{Type: model.EventExec, PID: 105, Comm: "bash", Exe: "/usr/bin/ls"}, false},
+		{"kmod static-nodes is benign", model.Event{Type: model.EventExec, PID: 106, Comm: "systemd-tmpfile", Exe: "/usr/bin/kmod", Path: "/usr/bin/kmod", Argv: []string{"kmod", "static-nodes"}}, false},
+		{"kmod list is benign", model.Event{Type: model.EventExec, PID: 107, Comm: "bash", Exe: "/usr/bin/kmod", Path: "/usr/bin/kmod", Argv: []string{"kmod", "list"}}, false},
+		{"udevd excluded (usr/lib)", model.Event{Type: model.EventExec, PID: 108, Comm: "systemd-udevd", Exe: "/usr/lib/systemd/systemd-udevd", Path: "/usr/sbin/modprobe", Argv: []string{"modprobe", "snd"}}, false},
+		{"udevd excluded (lib)", model.Event{Type: model.EventExec, PID: 109, Comm: "systemd-udevd", Exe: "/lib/systemd/systemd-udevd", Path: "/usr/sbin/modprobe", Argv: []string{"modprobe", "snd"}}, false},
+	}
+	for _, tc := range cases {
+		ev := tc.ev
+		if len(ev.Argv) > 0 {
+			ev.Cmdline = strings.Join(ev.Argv, " ") // mirrors sensor.DecodeRawEvent
+		}
+		matches, act, _ := eng.Evaluate(ev)
+		got := hasRule(matches, "RW-CORE-006")
+		if got != tc.want {
+			t.Errorf("%s: RW-CORE-006 matched=%v want=%v (matches=%v)", tc.name, got, tc.want, matches)
+		}
+		if tc.want && act != model.ActionFreeze {
+			t.Errorf("%s: action=%s want freeze", tc.name, act)
+		}
 	}
 }

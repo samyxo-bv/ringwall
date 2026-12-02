@@ -102,10 +102,13 @@ rules:
     severity: critical
     action: freeze
     mitre: T1547.006
-    description: Flags insmod or modprobe invocations outside systemd-udevd.
+    description: Flags insmod, modprobe, or direct kmod insert/load invocations (including symlinks resolved to kmod) outside systemd-udevd.
     match:
       event_types: [exec]
-      comm_in: [insmod, modprobe]
+      comm_in: [insmod, modprobe, kmod]
+      cmdline_regex:
+        - '^(\S*/)?(insmod|modprobe)(\s|$)'
+        - '^(\S*/)?kmod\s+(insert|load)(\s|$)'
       exclude_exe_paths:
         - '/usr/lib/systemd/systemd-udevd'
         - '/lib/systemd/systemd-udevd'

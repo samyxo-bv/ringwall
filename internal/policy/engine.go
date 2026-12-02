@@ -384,11 +384,23 @@ func matchesRule(r *Rule, ev model.Event) bool {
 	exeBase := strings.ToLower(filepath.Base(ev.Exe))
 
 	if len(m.CommIn) > 0 {
+		// For exec events also match the invoked path basename and argv[0] basename, so a
+		// multi-call binary reached through a symlink (modprobe/insmod -> kmod) cannot hide
+		// behind the resolved executable name.
+		names := []string{commLower, exeBase}
+		if ev.Type == model.EventExec {
+			names = append(names, execNameCandidates(ev)...)
+		}
 		ok := false
 		for _, c := range m.CommIn {
 			cL := strings.ToLower(c)
-			if commLower == cL || exeBase == cL {
-				ok = true
+			for _, n := range names {
+				if n == cL {
+					ok = true
+					break
+				}
+			}
+			if ok {
 				break
 			}
 		}
@@ -485,6 +497,27 @@ func matchesRule(r *Rule, ev model.Event) bool {
 // IsDestructiveRM parses tokenized argv (plus kernel Cmdline and /proc/<pid>/cmdline when argv > 8)
 // to detect recursive rm targeting critical system roots or a user's home root, including
 // GNU abbreviations (--r, --rec), --, -Rf, /bin/rm, and relative targets resolved against ev.Cwd.
+// execNameCandidates returns lowercase basenames of ev.Path and ev.Argv[0], skipping empty
+// or degenerate values (filepath.Base returns "." for "" and "/" for "/").
+func execNameCandidates(ev model.Event) []string {
+	var out []string
+	add := func(p string) {
+		if p == "" {
+			return
+		}
+		b := filepath.Base(p)
+		if b == "." || b == "/" || b == ".." {
+			return
+		}
+		out = append(out, strings.ToLower(b))
+	}
+	add(ev.Path)
+	if len(ev.Argv) > 0 {
+		add(ev.Argv[0])
+	}
+	return out
+}
+
 func IsDestructiveRM(ev model.Event) bool {
 	checkShellScript := func(script, cwd string) bool {
 		// Split simple shell command chains on &&, ||, ; so `cd / && rm -r usr` tracks cwd.

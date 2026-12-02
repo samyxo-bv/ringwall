@@ -18,6 +18,8 @@
   3. **Self-Healing Auto-Patcher, TTL-Bounded Zero-Day Virtual Patcher & Signed Ed25519 A/B Updater (`internal/patcher/`, `internal/guardian/virtual_patch.go`, `internal/daemon/selfheal.go`):** security-only `apt-get --only-upgrade` (zero shell), protected stale-service restarts, live `(dev, ino)` anti-lockout virtual patch validation + runtime `vpExeGuard` in `policy.Engine` + `0600` JSON persistence outside `policy_dirs` + fail-closed `Reconcile` + `RefreshAndSync()`, and Ed25519-signed A/B slot staging with `/proc/cmdline` `ringwall.slot=A|B` boot-confirmed promotion/rollback.
   4. **CI & Documentation:** `govulncheck@v1.10.0` (0 CVEs, Go 1.27), 40-char SHA-pinned GitHub Actions, live Ubuntu host LSM proofs (`ssh -F`, rogue `SSH_AUTH_SOCK` `ssh-add`, `ext4` `FS_IOC_GETVERSION`, `bprm`, opt-in positive control + `LD_PRELOAD` + `PTRACE_TRACEME`), 16 live QEMU ISO assertions, and full `docs/` reference documentation.
 
+- **`RW-CORE-006` kmod symlink bypass fix (issue #6, branch `bugfix/6-ebpf-kmod-symlink-match`):** `comm_in` on exec events now also matches basenames of the invoked `Path` and `argv[0]`; the rule gates `kmod` on `insert|load` via `cmdline_regex` so `kmod static-nodes`/`list` stay allowed. Regression tests in `internal/policy/engine_test.go`.
+
 ## Key Architecture Decisions
 
 - **Strict privilege separation:** `/run/ringwall/api.token`, `/var/log/ringwall/audit.jsonl`, `/var/lib/ringwall/virtual-patches.json`, and `/var/lib/ringwall/ab-state.json` are `0600 root:root`.

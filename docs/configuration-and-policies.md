@@ -89,7 +89,7 @@ Ringwall loads `/etc/ringwall/ringwall.yaml` (`0600 root:root`) by default. Over
 | `RW-CORE-003` | critical | `freeze` | T1003.008 | Non-auth binaries reading `/etc/shadow` or `/etc/gshadow` |
 | `RW-CORE-004` | critical | `freeze` | T1053.003 | Unauthorized writes to `/etc/cron*`, `/var/spool/cron/**`, or `/etc/systemd/system/**` |
 | `RW-CORE-005` | high | `freeze` | T1098.004 | Writes, renames, hardlinks, or symlinks into `**/.ssh/authorized_keys*` |
-| `RW-CORE-006` | critical | `freeze` | T1547.006 | `insmod` / `modprobe` outside `systemd-udevd` |
+| `RW-CORE-006` | critical | `freeze` | T1547.006 | `insmod` / `modprobe` / `kmod insert\|load` (including symlinks resolved to `kmod`) outside `systemd-udevd` |
 | `RW-CORE-007` | critical | `freeze` | T1055 | `io_uring_setup` invocations (prevents async syscall-bypass evasion on kernels < 6.6) |
 
 ### AI Coding & Autonomous Agent Guard (`policies/10-ai-agent-guard.yaml`)
