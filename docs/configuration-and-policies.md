@@ -78,7 +78,7 @@ Ringwall loads `/etc/ringwall/ringwall.yaml` (`0600 root:root`) by default. Over
 
 ---
 
-## 2. Built-In Deterministic Policy Rules (13 Rules)
+## 2. Built-In Deterministic Policy Rules (15 Rules)
 
 ### Core Host Hardening (`policies/00-core-hardening.yaml`)
 
@@ -91,6 +91,7 @@ Ringwall loads `/etc/ringwall/ringwall.yaml` (`0600 root:root`) by default. Over
 | `RW-CORE-005` | high | `freeze` | T1098.004 | Writes, renames, hardlinks, or symlinks into `**/.ssh/authorized_keys*` |
 | `RW-CORE-006` | critical | `freeze` | T1547.006 | `insmod` / `modprobe` / `rmmod` (matched on comm, resolved exe, invoked path, and `argv[0]` basenames) unless spawned directly by `systemd-udevd` (`exclude_parent_exe_paths`) |
 | `RW-CORE-006B` | critical | `freeze` | T1547.006 | `kmod insert\|load\|remove` (`subcommand_in`; options and `--` skipped) unless spawned directly by `systemd-udevd` |
+| `RW-CORE-006C` | critical | `freeze` | T1547.006 | `kmod` with an `argv[0]` of 127+ bytes (`argv0_min_len`; the eBPF probe truncates argv entries at 127 bytes, so a long prefix could hide a `modprobe`/`rmmod` name) unless spawned directly by `systemd-udevd` |
 | `RW-CORE-007` | critical | `freeze` | T1055 | `io_uring_setup` invocations (prevents async syscall-bypass evasion on kernels < 6.6) |
 
 ### AI Coding & Autonomous Agent Guard (`policies/10-ai-agent-guard.yaml`)
@@ -135,8 +136,11 @@ Drop additional `.yaml` files into `/etc/ringwall/policies.d/` and validate them
 
 Supported `match` fields (`internal/policy/engine.go`):
 - `event_types`: list of `exec`, `open`, `connect`, `io_uring`
-- `comm_in`: list of process short names (`comm`)
+- `comm_in`: list of process short names. For `exec` events it also matches the lowercase POSIX basenames of the invoked path (`raw_path`, before symlink resolution), the resolved path, `argv[0]`, and the first `/proc` cmdline token, so multicall symlinks (e.g. `modprobe` -> `kmod`) and spoofed `argv[0]` cannot hide
 - `exe_paths` / `exclude_exe_paths`: exact canonical full executable paths (immune to `comm` spoofing)
+- `exclude_parent_exe_paths`: exact canonical executable paths of the direct parent process (`ancestry[0].exe`); never matches `comm` or argv
+- `subcommand_in`: first positional `argv` token after `argv[0]` (leading `-` options skipped; the token after `--` counts), e.g. `kmod insert`
+- `argv0_min_len`: matches exec events whose `argv[0]` is at least N bytes (fail-closed guard for eBPF argv truncation)
 - `path_globs` / `exclude_path_globs`: glob patterns supporting `*` and `**`
 - `cmdline_regex`: Go RE2 regular expressions matched against kernel `argv` (and `/proc/<pid>/cmdline` as additive OR)
 - `destructive_rm`: `true` enables tokenized destructive `rm` detection

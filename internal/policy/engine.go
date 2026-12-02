@@ -45,7 +45,11 @@ type MatchSpec struct {
 	ExcludeParentExePaths []string `yaml:"exclude_parent_exe_paths,omitempty"`
 	// SubcommandIn matches the first positional argv token after argv[0] (leading "-" options are
 	// skipped, and the token right after "--" is the subcommand), case-insensitively.
-	SubcommandIn     []string `yaml:"subcommand_in,omitempty"`
+	SubcommandIn []string `yaml:"subcommand_in,omitempty"`
+	// Argv0MinLen matches exec events whose argv[0] is at least this many bytes. The eBPF probe
+	// truncates each argv entry (ARG_MAX_LEN-1 = 127 bytes), so 127 detects a possibly truncated
+	// argv[0] that could hide a multicall name behind a long path prefix.
+	Argv0MinLen      int      `yaml:"argv0_min_len,omitempty"`
 	PathGlobs        []string `yaml:"path_globs,omitempty"`
 	ExcludePathGlobs []string `yaml:"exclude_path_globs,omitempty"`
 	CmdlineRegex     []string `yaml:"cmdline_regex,omitempty"`
@@ -95,6 +99,9 @@ func NewEngine(rules []Rule) (*Engine, error) {
 		}
 		if r.Severity == "" {
 			r.Severity = model.SeverityMedium
+		}
+		if r.Match.Argv0MinLen < 0 {
+			return nil, fmt.Errorf("rule %s invalid argv0_min_len %d", r.ID, r.Match.Argv0MinLen)
 		}
 		for _, expr := range r.Match.CmdlineRegex {
 			re, err := regexp.Compile(expr)
@@ -382,6 +389,10 @@ func matchesRule(r *Rule, ev model.Event) bool {
 		}
 	}
 
+	if m.Argv0MinLen > 0 && (len(ev.Argv) == 0 || len(ev.Argv[0]) < m.Argv0MinLen) {
+		return false
+	}
+
 	if len(m.SubcommandIn) > 0 && !matchesSubcommand(m.SubcommandIn, ev) {
 		return false
 	}
@@ -537,6 +548,10 @@ func execNameCandidates(ev model.Event) []string {
 	if len(ev.Argv) > 0 {
 		add(ev.Argv[0])
 	}
+	// The kernel argv[0] is truncated at 127 bytes; /proc cmdline carries the full value.
+	if f := strings.Fields(ev.ProcCmdline); len(f) > 0 {
+		add(f[0])
+	}
 	return out
 }
 
@@ -596,10 +611,10 @@ func IsDestructiveRM(ev model.Event) bool {
 			}
 			if fields[0] == "cd" && len(fields) >= 2 {
 				dest := fields[1]
-				if strings.HasPrefix(filepath.ToSlash(dest), "/") {
+				if strings.HasPrefix(dest, "/") {
 					curCwd = cleanSlash(dest)
 				} else if curCwd != "" {
-					curCwd = cleanSlash(strings.TrimRight(filepath.ToSlash(curCwd), "/") + "/" + dest)
+					curCwd = cleanSlash(strings.TrimRight(curCwd, "/") + "/" + dest)
 				}
 				continue
 			}
@@ -648,8 +663,8 @@ func checkRMTokens(tokens []string, exe, cwd string) bool {
 	if len(tokens) < 2 {
 		return false
 	}
-	prog := strings.ToLower(filepath.Base(filepath.ToSlash(tokens[0])))
-	exeBase := strings.ToLower(filepath.Base(filepath.ToSlash(exe)))
+	prog := strings.ToLower(path.Base(tokens[0]))
+	exeBase := strings.ToLower(path.Base(exe))
 	if prog != "rm" && exeBase != "rm" {
 		return false
 	}
@@ -704,9 +719,9 @@ func checkRMTokens(tokens []string, exe, cwd string) bool {
 			return true
 		}
 		candidate := raw
-		if !strings.HasPrefix(filepath.ToSlash(candidate), "/") && !strings.HasPrefix(candidate, "~") && !strings.HasPrefix(candidate, "$") {
+		if !strings.HasPrefix(candidate, "/") && !strings.HasPrefix(candidate, "~") && !strings.HasPrefix(candidate, "$") {
 			if cwd != "" {
-				candidate = strings.TrimRight(filepath.ToSlash(cwd), "/") + "/" + candidate
+				candidate = strings.TrimRight(cwd, "/") + "/" + candidate
 			}
 		}
 		cleaned := cleanSlash(candidate)
@@ -740,7 +755,7 @@ func checkRMTokens(tokens []string, exe, cwd string) bool {
 func matchesAnyAncestor(needles []string, ev model.Event) bool {
 	check := func(comm, exe, cmdline string) bool {
 		cL := strings.ToLower(comm)
-		eL := strings.ToLower(filepath.Base(exe))
+		eL := strings.ToLower(path.Base(exe))
 		cmdL := strings.ToLower(cmdline)
 		for _, n := range needles {
 			nL := strings.ToLower(n)
@@ -771,7 +786,6 @@ func isPublicIP(ipStr string) bool {
 }
 
 func cleanSlash(p string) string {
-	p = filepath.ToSlash(p)
 	isAbs := strings.HasPrefix(p, "/")
 	parts := strings.Split(p, "/")
 	stack := make([]string, 0, len(parts))
@@ -803,8 +817,8 @@ func matchGlob(pattern, value string) bool {
 	if pattern == "" || value == "" {
 		return false
 	}
-	normPat := filepath.ToSlash(pattern)
-	normVal := filepath.ToSlash(value)
+	normPat := pattern
+	normVal := value
 	return matchSegments(strings.Split(normPat, "/"), strings.Split(normVal, "/"))
 }
 
@@ -825,7 +839,7 @@ func matchSegments(pat, val []string) bool {
 		if len(val) == 0 {
 			return false
 		}
-		matched, err := filepath.Match(pat[0], val[0])
+		matched, err := path.Match(pat[0], val[0])
 		if err != nil || !matched {
 			return false
 		}

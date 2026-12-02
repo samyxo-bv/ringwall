@@ -288,12 +288,21 @@ func TestCore006ModuleUtilityVariants(t *testing.T) {
 		{"backslash filename is not insmod", kmodExec(132, "bash", "/usr/bin/ls", "/tmp/foo\\insmod", "/tmp/foo\\insmod", []string{"foo\\insmod"}, "/usr/bin/bash"), false},
 		{"kmod static-nodes benign", kmodExec(133, "bash", kmod, kmod, kmod, []string{"kmod", "static-nodes"}, "/usr/bin/bash"), false},
 		{"kmod list benign", kmodExec(134, "bash", kmod, kmod, kmod, []string{"kmod", "list"}, "/usr/bin/bash"), false},
+		{"truncated argv0 (127 slashes) on kmod", kmodExec(140, "bash", kmod, kmod, kmod, []string{strings.Repeat("/", 127), "nf_tables"}, "/usr/bin/bash"), true},
+		{"truncated argv0 (a/ repeat) on kmod", kmodExec(141, "bash", kmod, kmod, kmod, []string{strings.Repeat("/a", 63) + "/", "nf_tables"}, "/usr/bin/bash"), true},
+		{"ProcCmdline argv0 modprobe with long prefix", func() model.Event {
+			e := kmodExec(142, "bash", kmod, kmod, kmod, []string{strings.Repeat("/", 100), "evil"}, "/usr/bin/bash")
+			e.ProcCmdline = strings.Repeat("/", 128) + "modprobe evil"
+			return e
+		}(), true},
+		{"truncated argv0 on kmod from udevd allowed", kmodExec(143, "kmod", kmod, kmod, kmod, []string{strings.Repeat("/", 127), "x"}, "/usr/lib/systemd/systemd-udevd"), false},
+		{"depmod benign", kmodExec(144, "bash", kmod, kmod, "/usr/sbin/depmod", []string{"depmod", "-a"}, "/usr/bin/bash"), false},
 		{"lsmod benign", kmodExec(135, "bash", kmod, kmod, "/usr/sbin/lsmod", []string{"lsmod"}, "/usr/bin/bash"), false},
 		{"modinfo benign", kmodExec(136, "bash", kmod, kmod, "/usr/sbin/modinfo", []string{"modinfo", "x"}, "/usr/bin/bash"), false},
 	}
 	for _, tc := range cases {
 		matches, act, _ := eng.Evaluate(tc.ev)
-		got := hasRule(matches, "RW-CORE-006") || hasRule(matches, "RW-CORE-006B")
+		got := hasRule(matches, "RW-CORE-006") || hasRule(matches, "RW-CORE-006B") || hasRule(matches, "RW-CORE-006C")
 		if got != tc.want {
 			t.Errorf("%s: matched=%v want=%v (matches=%v)", tc.name, got, tc.want, matches)
 		}
@@ -341,7 +350,8 @@ func TestCore006EndToEndDecodeEnrichEvaluate(t *testing.T) {
 	mk := func(pid, ppid uint32, argv ...string) model.Event {
 		var raw sensor.RawEvent
 		raw.Type = 1 // exec
-		raw.PID, raw.PPID = pid, ppid
+		raw.PID = pid
+		_ = ppid // PPID stays 0 like emit_exec; Enrich fills it from the live process
 		raw.DirFD = -100
 		copy(raw.Comm[:], "bash")
 		copy(raw.Path[:], "/usr/sbin/modprobe")
