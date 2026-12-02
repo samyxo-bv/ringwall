@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -35,18 +36,24 @@ type Rule struct {
 }
 
 type MatchSpec struct {
-	EventTypes       []model.EventType `yaml:"event_types,omitempty"`
-	CommIn           []string          `yaml:"comm_in,omitempty"`
-	ExePaths         []string          `yaml:"exe_paths,omitempty"`
-	ExcludeExePaths  []string          `yaml:"exclude_exe_paths,omitempty"`
-	PathGlobs        []string          `yaml:"path_globs,omitempty"`
-	ExcludePathGlobs []string          `yaml:"exclude_path_globs,omitempty"`
-	CmdlineRegex     []string          `yaml:"cmdline_regex,omitempty"`
-	DestructiveRM    bool              `yaml:"destructive_rm,omitempty"`
-	AncestorAny      []string          `yaml:"ancestor_any,omitempty"`
-	RequireWrite     bool              `yaml:"require_write,omitempty"`
-	DstPorts         []uint16          `yaml:"dst_ports,omitempty"`
-	DstIPNotPrivate  bool              `yaml:"dst_ip_not_private,omitempty"`
+	EventTypes      []model.EventType `yaml:"event_types,omitempty"`
+	CommIn          []string          `yaml:"comm_in,omitempty"`
+	ExePaths        []string          `yaml:"exe_paths,omitempty"`
+	ExcludeExePaths []string          `yaml:"exclude_exe_paths,omitempty"`
+	// ExcludeParentExePaths exempts events whose DIRECT parent (Ancestry[0]) runs from one of these
+	// exact canonical executable paths. Never matches comm or argv.
+	ExcludeParentExePaths []string `yaml:"exclude_parent_exe_paths,omitempty"`
+	// SubcommandIn matches the first positional argv token after argv[0] (leading "-" options are
+	// skipped, and the token right after "--" is the subcommand), case-insensitively.
+	SubcommandIn     []string `yaml:"subcommand_in,omitempty"`
+	PathGlobs        []string `yaml:"path_globs,omitempty"`
+	ExcludePathGlobs []string `yaml:"exclude_path_globs,omitempty"`
+	CmdlineRegex     []string `yaml:"cmdline_regex,omitempty"`
+	DestructiveRM    bool     `yaml:"destructive_rm,omitempty"`
+	AncestorAny      []string `yaml:"ancestor_any,omitempty"`
+	RequireWrite     bool     `yaml:"require_write,omitempty"`
+	DstPorts         []uint16 `yaml:"dst_ports,omitempty"`
+	DstIPNotPrivate  bool     `yaml:"dst_ip_not_private,omitempty"`
 }
 
 type allowEntry struct {
@@ -366,6 +373,19 @@ func matchesRule(r *Rule, ev model.Event) bool {
 		}
 	}
 
+	if len(m.ExcludeParentExePaths) > 0 && len(ev.Ancestry) > 0 && ev.Ancestry[0].Exe != "" {
+		parent := cleanSlash(ev.Ancestry[0].Exe)
+		for _, allowed := range m.ExcludeParentExePaths {
+			if parent == cleanSlash(allowed) {
+				return false
+			}
+		}
+	}
+
+	if len(m.SubcommandIn) > 0 && !matchesSubcommand(m.SubcommandIn, ev) {
+		return false
+	}
+
 	// Exact canonical executable match (used by zero-day virtual patches to contain vulnerable binaries).
 	if len(m.ExePaths) > 0 {
 		ok := false
@@ -381,7 +401,7 @@ func matchesRule(r *Rule, ev model.Event) bool {
 	}
 
 	commLower := strings.ToLower(ev.Comm)
-	exeBase := strings.ToLower(filepath.Base(ev.Exe))
+	exeBase := strings.ToLower(path.Base(ev.Exe))
 
 	if len(m.CommIn) > 0 {
 		// For exec events also match the invoked path basename and argv[0] basename, so a
@@ -497,25 +517,71 @@ func matchesRule(r *Rule, ev model.Event) bool {
 // IsDestructiveRM parses tokenized argv (plus kernel Cmdline and /proc/<pid>/cmdline when argv > 8)
 // to detect recursive rm targeting critical system roots or a user's home root, including
 // GNU abbreviations (--r, --rec), --, -Rf, /bin/rm, and relative targets resolved against ev.Cwd.
-// execNameCandidates returns lowercase basenames of ev.Path and ev.Argv[0], skipping empty
-// or degenerate values (filepath.Base returns "." for "" and "/" for "/").
+// execNameCandidates returns lowercase POSIX basenames of ev.RawPath (the path as invoked, before
+// symlink resolution), ev.Path and ev.Argv[0], skipping empty or degenerate values. Telemetry paths
+// are always Linux paths, so the "path" package is used rather than "path/filepath".
 func execNameCandidates(ev model.Event) []string {
 	var out []string
 	add := func(p string) {
 		if p == "" {
 			return
 		}
-		b := filepath.Base(p)
+		b := path.Base(p)
 		if b == "." || b == "/" || b == ".." {
 			return
 		}
 		out = append(out, strings.ToLower(b))
 	}
+	add(ev.RawPath)
 	add(ev.Path)
 	if len(ev.Argv) > 0 {
 		add(ev.Argv[0])
 	}
 	return out
+}
+
+// firstSubcommand returns the first positional token after argv[0], skipping leading options.
+// Mirrors getopt_long with a leading "+": parsing stops at the first non-option, and "--" ends
+// option parsing so the following token is the subcommand.
+func firstSubcommand(tokens []string) string {
+	for i := 1; i < len(tokens); i++ {
+		t := tokens[i]
+		if t == "--" {
+			if i+1 < len(tokens) {
+				return strings.ToLower(tokens[i+1])
+			}
+			return ""
+		}
+		if strings.HasPrefix(t, "-") && t != "-" {
+			continue
+		}
+		return strings.ToLower(t)
+	}
+	return ""
+}
+
+// matchesSubcommand checks every available argv view (kernel argv, /proc cmdline, kernel cmdline)
+// so truncation or splitting differences cannot hide the subcommand.
+func matchesSubcommand(want []string, ev model.Event) bool {
+	views := [][]string{ev.Argv}
+	if ev.ProcCmdline != "" {
+		views = append(views, strings.Fields(ev.ProcCmdline))
+	}
+	if ev.Cmdline != "" {
+		views = append(views, strings.Fields(ev.Cmdline))
+	}
+	for _, v := range views {
+		sub := firstSubcommand(v)
+		if sub == "" {
+			continue
+		}
+		for _, w := range want {
+			if sub == strings.ToLower(w) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func IsDestructiveRM(ev model.Event) bool {
