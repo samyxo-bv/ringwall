@@ -583,13 +583,15 @@ func (m *VirtualPatchManager) applyInternal(vp VirtualPatch, writeDisk bool) (Vi
 	}
 
 	rule := virtualPatchToRule(vp)
+	// Hold one lock across the engine upsert and the patches map write so a concurrent
+	// Revoke can never interleave and leave the two out of sync.
+	m.mu.Lock()
 	if m.engine != nil {
 		if err := m.engine.UpsertVirtualRule(rule, vp.ExpiresAt); err != nil {
+			m.mu.Unlock()
 			return vp, err
 		}
 	}
-
-	m.mu.Lock()
 	m.patches[vp.ID] = vp
 	allExecs := m.collectBlockedExecPathsLocked(now)
 	m.mu.Unlock()
@@ -615,14 +617,15 @@ func (m *VirtualPatchManager) Revoke(id string) bool {
 	if exists {
 		delete(m.patches, id)
 	}
+	// Remove from the engine under the same lock as the map delete (see applyInternal).
+	if m.engine != nil {
+		m.engine.RemoveVirtualRule(id)
+	}
 	allExecs := m.collectBlockedExecPathsLocked(time.Now().UTC())
 	m.mu.Unlock()
 
 	if !exists {
 		return false
-	}
-	if m.engine != nil {
-		m.engine.RemoveVirtualRule(id)
 	}
 	if m.blocker != nil {
 		_, _ = m.blocker.SyncBlockedExecPaths(allExecs)

@@ -2,6 +2,7 @@
 package lineage
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
@@ -188,4 +189,24 @@ func TestTrackerConcurrentEnrichAndCycleSafe(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestEnrichBoundsHugeCmdlineAndArgv(t *testing.T) {
+	huge := strings.Repeat("\x01", 1<<20)
+	fr := &fakeProcReader{procs: map[int]model.ProcessInfo{
+		10: {PID: 10, PPID: 1, StartTime: 5, Comm: "x", Cmdline: huge},
+	}}
+	tr := NewTracker(fr)
+	ev := &model.Event{PID: 10, Cmdline: huge, ProcCmdline: huge, Argv: []string{huge, huge}}
+	tr.Enrich(ev)
+	if len(ev.Cmdline) > model.MaxCmdlineBytes || len(ev.ProcCmdline) > model.MaxCmdlineBytes {
+		t.Fatalf("cmdline not bounded: %d / %d", len(ev.Cmdline), len(ev.ProcCmdline))
+	}
+	total := 0
+	for _, a := range ev.Argv {
+		total += len(a)
+	}
+	if total > model.MaxCmdlineBytes {
+		t.Fatalf("argv not bounded: %d", total)
+	}
 }

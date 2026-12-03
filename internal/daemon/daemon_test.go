@@ -163,3 +163,94 @@ func TestSelfPIDSkippedDropAlertAndGitCommitNoFalseFreeze(t *testing.T) {
 		t.Fatalf("expected RW-SYS-DROP incident when sensor drops events")
 	}
 }
+
+type flakySignaler struct {
+	mu       sync.Mutex
+	calls    []syscall.Signal
+	failNext int
+	gate     chan struct{}
+}
+
+func (f *flakySignaler) SignalVerified(_ int, _ uint64, sig syscall.Signal) error {
+	if sig == syscall.SIGSTOP {
+		return nil
+	}
+	if f.gate != nil {
+		<-f.gate
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, sig)
+	if f.failNext > 0 {
+		f.failNext--
+		return syscall.EPERM
+	}
+	return nil
+}
+
+func newOperatorTestDaemon(t *testing.T, sig enforcer.Signaler) (*daemon.Daemon, *model.Incident) {
+	t.Helper()
+	cfg := config.Default()
+	cfg.Mode = config.ModeInteractive
+	cfg.Enforcer.EnableSignals = true
+	cfg.Enforcer.DryRun = false
+	cfg.AuditLogPath = filepath.Join(t.TempDir(), "audit.jsonl")
+	pol, _ := policy.NewEngine([]policy.Rule{{
+		ID: "RW-FREEZE-1", Name: "Suspicious open", Severity: model.SeverityHigh, Action: model.ActionFreeze,
+		Match: policy.MatchSpec{EventTypes: []model.EventType{model.EventOpen}, PathGlobs: []string{"/tmp/watch"}},
+	}})
+	alog, _ := audit.Open(cfg.AuditLogPath)
+	enf := enforcer.New(cfg.Mode, cfg.Enforcer, sig, nil)
+	d := daemon.New("test", cfg, &fakeSensor{}, lineage.NewTracker(nil), pol, enf, guardian.New(cfg.AI, nil), alog)
+	inc := d.ProcessEvent(context.Background(), model.Event{
+		Type: model.EventOpen, PID: 7777, StartTime: 1001, Comm: "python3", Exe: "/usr/bin/python3", Path: "/tmp/watch",
+	}, true) // sync triage: no background goroutine outlives the test
+	if inc == nil || inc.Status != model.StatusFrozen {
+		t.Fatalf("expected frozen incident, got %+v", inc)
+	}
+	return d, inc
+}
+
+func TestConcurrentOperatorActionsExecuteAtMostOnce(t *testing.T) {
+	sig := &flakySignaler{gate: make(chan struct{})}
+	d, inc := newOperatorTestDaemon(t, sig)
+
+	var wg sync.WaitGroup
+	var okCount, errCount atomic.Int32
+	for _, action := range []string{"approve", "kill", "resume", "kill"} {
+		wg.Add(1)
+		go func(a string) {
+			defer wg.Done()
+			if _, err := d.HandleOperatorAction(inc.ID, a); err != nil {
+				errCount.Add(1)
+			} else {
+				okCount.Add(1)
+			}
+		}(action)
+	}
+	// Let rejected callers return, then release the single in-flight action.
+	time.Sleep(200 * time.Millisecond)
+	close(sig.gate)
+	wg.Wait()
+
+	sig.mu.Lock()
+	defer sig.mu.Unlock()
+	if len(sig.calls) != 1 || okCount.Load() != 1 || errCount.Load() != 3 {
+		t.Fatalf("expected exactly one executed action, got signals=%v ok=%d err=%d", sig.calls, okCount.Load(), errCount.Load())
+	}
+}
+
+func TestFailedOperatorActionResetsDecisionFlag(t *testing.T) {
+	sig := &flakySignaler{failNext: 1}
+	d, inc := newOperatorTestDaemon(t, sig)
+
+	if _, err := d.HandleOperatorAction(inc.ID, "kill"); err == nil {
+		t.Fatalf("expected first kill to fail")
+	}
+	if got := d.GetIncident(inc.ID); got.OperatorDecided {
+		t.Fatalf("OperatorDecided must be reset after a failed action")
+	}
+	if _, err := d.HandleOperatorAction(inc.ID, "kill"); err != nil {
+		t.Fatalf("retry after failed action should succeed: %v", err)
+	}
+}

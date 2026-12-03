@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samyxo-bv/ringwall/internal/config"
@@ -30,6 +31,8 @@ type Server struct {
 	cfg    config.APIConfig
 	token  string
 	http   *http.Server
+
+	setupMu sync.Mutex // serializes setup apply (save + reload)
 }
 
 func NewServer(d *daemon.Daemon, cfg config.APIConfig) (*Server, error) {
@@ -294,6 +297,10 @@ func (s *Server) handleSetupApply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
+	// Serialize read-base -> save -> reload so concurrent applies cannot leave the file and the
+	// running config disagreeing.
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
 	cfgPath, keyDir := s.daemon.StoragePaths()
 	next, err := setup.BuildAndSaveConfig(s.daemon.Config(), cfgPath, keyDir, req)
 	if err != nil {

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package model
 
-import "time"
+import (
+	"time"
+	"unicode/utf8"
+)
 
 type EventType string
 
@@ -206,4 +209,40 @@ type DaemonStatus struct {
 	ActiveVirtualPatches int       `json:"active_virtual_patches"`
 	LastScanFindings     int       `json:"last_scan_findings"`
 	LastScanKEV          int       `json:"last_scan_kev"`
+}
+
+// MaxCmdlineBytes caps captured command lines and argv at ingestion so attacker-controlled
+// process arguments cannot bloat events, incidents, or audit log entries.
+const MaxCmdlineBytes = 4096
+
+// BoundString truncates s to at most max bytes without splitting a UTF-8 sequence.
+func BoundString(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// BoundCmdline caps a joined command line at MaxCmdlineBytes.
+func BoundCmdline(s string) string { return BoundString(s, MaxCmdlineBytes) }
+
+// BoundArgv caps the total bytes of argv at MaxCmdlineBytes, truncating the element that
+// crosses the limit and dropping the rest. The input slice is never modified.
+func BoundArgv(argv []string) []string {
+	total := 0
+	for i, a := range argv {
+		if total+len(a) > MaxCmdlineBytes {
+			out := append([]string(nil), argv[:i]...)
+			if rem := MaxCmdlineBytes - total; rem > 0 {
+				out = append(out, BoundString(a, rem))
+			}
+			return out
+		}
+		total += len(a)
+	}
+	return argv
 }
