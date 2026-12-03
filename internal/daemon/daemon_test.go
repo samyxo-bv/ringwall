@@ -204,7 +204,7 @@ func newOperatorTestDaemon(t *testing.T, sig enforcer.Signaler) (*daemon.Daemon,
 	d := daemon.New("test", cfg, &fakeSensor{}, lineage.NewTracker(nil), pol, enf, guardian.New(cfg.AI, nil), alog)
 	inc := d.ProcessEvent(context.Background(), model.Event{
 		Type: model.EventOpen, PID: 7777, StartTime: 1001, Comm: "python3", Exe: "/usr/bin/python3", Path: "/tmp/watch",
-	}, false)
+	}, true) // sync triage: no background goroutine outlives the test
 	if inc == nil || inc.Status != model.StatusFrozen {
 		t.Fatalf("expected frozen incident, got %+v", inc)
 	}
