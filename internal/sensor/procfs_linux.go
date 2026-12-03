@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -73,7 +74,7 @@ func (p *procfsSensor) scan(seen map[int]string, out chan<- model.Event) {
 		}
 		active[pid] = true
 
-		cmdBytes, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+		cmdBytes, err := readBoundedCmdline(pid)
 		if err != nil || len(cmdBytes) == 0 {
 			continue
 		}
@@ -84,7 +85,8 @@ func (p *procfsSensor) scan(seen map[int]string, out chan<- model.Event) {
 				args = append(args, string(part))
 			}
 		}
-		cmdline := strings.Join(args, " ")
+		args = model.BoundArgv(args)
+		cmdline := model.BoundCmdline(strings.Join(args, " "))
 		if prev, ok := seen[pid]; ok && prev == cmdline {
 			continue
 		}
@@ -118,4 +120,14 @@ func (p *procfsSensor) scan(seen map[int]string, out chan<- model.Event) {
 			delete(seen, pid)
 		}
 	}
+}
+
+// readBoundedCmdline reads at most 4x model.MaxCmdlineBytes of /proc/<pid>/cmdline.
+func readBoundedCmdline(pid int) ([]byte, error) {
+	f, err := os.Open(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, 4*model.MaxCmdlineBytes))
 }

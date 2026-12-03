@@ -458,3 +458,42 @@ func TestOfficialReleasePubKeyVerifiesV020Manifest(t *testing.T) {
 		t.Fatalf("expected tampered v0.2.0 manifest rejected")
 	}
 }
+
+func TestConcurrentApplyRevokeKeepsPatchesAndEngineConsistent(t *testing.T) {
+	eng, err := policy.NewEngine(nil)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	mgr := NewVirtualPatchManager(eng, &fakeKernelBlocker{}, "")
+	const id = "VP-RACE-1"
+	vp := VirtualPatch{ID: id, CVE: "CVE-2099-1", TargetExePaths: []string{"/opt/racecheck/bin/app"}, Action: model.ActionFreeze}
+
+	for round := 0; round < 1000; round++ {
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 20; i++ {
+				_, _ = mgr.Apply(vp)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 20; i++ {
+				mgr.Revoke(id)
+			}
+		}()
+		wg.Wait()
+
+		inMap := len(mgr.List()) == 1
+		inEngine := false
+		for _, r := range eng.VirtualRules() {
+			if r.ID == id {
+				inEngine = true
+			}
+		}
+		if inMap != inEngine {
+			t.Fatalf("round %d: patches map (%v) and policy engine (%v) diverged", round, inMap, inEngine)
+		}
+	}
+}

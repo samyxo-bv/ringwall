@@ -4,6 +4,7 @@ package lineage
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -53,7 +54,7 @@ func (linuxProcReader) ReadProcess(pid int) (model.ProcessInfo, bool) {
 		Comm:      comm,
 	}
 
-	if cmdBytes, err := os.ReadFile(base + "/cmdline"); err == nil && len(cmdBytes) > 0 {
+	if cmdBytes, err := readBoundedFile(base + "/cmdline"); err == nil && len(cmdBytes) > 0 {
 		parts := bytes.Split(bytes.TrimRight(cmdBytes, "\x00"), []byte{0})
 		out := make([]string, 0, len(parts))
 		for _, p := range parts {
@@ -61,7 +62,7 @@ func (linuxProcReader) ReadProcess(pid int) (model.ProcessInfo, bool) {
 				out = append(out, string(p))
 			}
 		}
-		info.Cmdline = strings.Join(out, " ")
+		info.Cmdline = model.BoundCmdline(strings.Join(out, " "))
 	}
 	if exe, err := os.Readlink(base + "/exe"); err == nil {
 		info.Exe = strings.TrimSuffix(exe, " (deleted)")
@@ -391,6 +392,11 @@ func (t *Tracker) Enrich(ev *model.Event) {
 		}
 	}
 
+	// Bound attacker-controlled command lines before anything stores or serializes them.
+	ev.Cmdline = model.BoundCmdline(ev.Cmdline)
+	ev.ProcCmdline = model.BoundCmdline(ev.ProcCmdline)
+	ev.Argv = model.BoundArgv(ev.Argv)
+
 	rl := func(p string) (string, bool) { return t.reader.ReadLink(ev.PID, p) }
 	if ev.Path != "" {
 		ev.RawPath = ev.Path
@@ -451,4 +457,15 @@ func (t *Tracker) Enrich(ev *model.Event) {
 		}
 		cur = p.PPID
 	}
+}
+
+// readBoundedFile reads at most 4x model.MaxCmdlineBytes of a /proc file so a huge
+// /proc/<pid>/cmdline cannot cause large allocations.
+func readBoundedFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, 4*model.MaxCmdlineBytes))
 }

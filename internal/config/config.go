@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -72,6 +73,9 @@ type EnforcerConfig struct {
 	EnableNFTables bool   `yaml:"enable_nftables"`
 	NFTTable       string `yaml:"nft_table"`
 	DryRun         bool   `yaml:"dry_run"`
+	// ProtectedCIDRs are never egress-blocked (e.g. admin SSH source networks, monitoring, DNS).
+	// Host nameservers from /etc/resolv.conf are always protected in addition to this list.
+	ProtectedCIDRs []string `yaml:"protected_cidrs,omitempty"`
 }
 
 // AIModelConfig configures a single local or explicitly opted-in remote uncensored model.
@@ -289,6 +293,11 @@ func ValidateModel(m AIModelConfig, globalAllowRemote bool) error {
 }
 
 func (c *Config) Validate() error {
+	for _, cidr := range c.Enforcer.ProtectedCIDRs {
+		if _, err := netip.ParsePrefix(strings.TrimSpace(cidr)); err != nil {
+			return fmt.Errorf("invalid enforcer.protected_cidrs entry %q: %w", cidr, err)
+		}
+	}
 	switch c.Mode {
 	case ModeAudit, ModeInteractive, ModeStrict:
 	default:

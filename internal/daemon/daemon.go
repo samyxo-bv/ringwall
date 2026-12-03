@@ -424,12 +424,24 @@ func (d *Daemon) HandleOperatorAction(id, opAction string) (*model.Incident, err
 		d.mu.Unlock()
 		return nil, fmt.Errorf("incident %q has status %q; operator actions only apply to frozen or blocked incidents", id, st)
 	}
+	if inc.OperatorDecided {
+		d.mu.Unlock()
+		return nil, fmt.Errorf("incident %q already has an operator decision in progress or completed", id)
+	}
 	ev := inc.Event
 	cgPath := inc.CgroupFrozenPath
 	matches := append([]model.PolicyMatch(nil), inc.Matches...)
-	// Mark decided before releasing lock so concurrent AI goroutines cannot race and re-enforce.
+	// Mark decided before releasing lock so concurrent operator requests and AI goroutines
+	// cannot race and re-enforce. Reset below if the action fails.
 	inc.OperatorDecided = true
 	d.mu.Unlock()
+
+	failed := func(err error) (*model.Incident, error) {
+		d.mu.Lock()
+		inc.OperatorDecided = false
+		d.mu.Unlock()
+		return nil, err
+	}
 
 	enf := d.currentEnforcer()
 	var newStatus model.IncidentStatus
@@ -438,13 +450,13 @@ func (d *Daemon) HandleOperatorAction(id, opAction string) (*model.Incident, err
 	switch opAction {
 	case "resume":
 		if err := enf.Resume(ev, cgPath); err != nil {
-			return nil, err
+			return failed(err)
 		}
 		newStatus = model.StatusResumed
 		note = fmt.Sprintf("operator resumed pid %d (SIGCONT)", ev.PID)
 	case "approve":
 		if err := enf.Resume(ev, cgPath); err != nil {
-			return nil, err
+			return failed(err)
 		}
 		for _, m := range matches {
 			d.policy.AddRuntimeAllow(m.RuleID, ev.Exe, ev.Path)
@@ -453,12 +465,12 @@ func (d *Daemon) HandleOperatorAction(id, opAction string) (*model.Incident, err
 		note = fmt.Sprintf("operator approved scoped exception for %s (%s) and resumed pid %d", ev.Exe, ev.Path, ev.PID)
 	case "kill":
 		if err := enf.Kill(ev, cgPath); err != nil {
-			return nil, err
+			return failed(err)
 		}
 		newStatus = model.StatusKilled
 		note = fmt.Sprintf("operator terminated pid %d (SIGKILL)", ev.PID)
 	default:
-		return nil, fmt.Errorf("unsupported operator action %q (expected resume, approve, or kill)", opAction)
+		return failed(fmt.Errorf("unsupported operator action %q (expected resume, approve, or kill)", opAction))
 	}
 
 	d.mu.Lock()

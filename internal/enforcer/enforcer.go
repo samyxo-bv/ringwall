@@ -31,8 +31,66 @@ type Firewall interface {
 	BlockIP(ip netip.Addr) error
 }
 
+const defaultResolvConfPath = "/etc/resolv.conf"
+
 type nftFirewall struct {
-	table string
+	table          string
+	protected      []netip.Prefix
+	resolvConfPath string
+}
+
+func newNFTFirewall(cfg config.EnforcerConfig) nftFirewall {
+	return nftFirewall{
+		table:          cfg.NFTTable,
+		protected:      parseProtectedCIDRs(cfg.ProtectedCIDRs),
+		resolvConfPath: defaultResolvConfPath,
+	}
+}
+
+func parseProtectedCIDRs(cidrs []string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, c := range cidrs {
+		if p, err := netip.ParsePrefix(strings.TrimSpace(c)); err == nil {
+			out = append(out, p.Masked())
+		}
+	}
+	return out
+}
+
+// resolvConfNameservers returns nameserver addresses listed in a resolv.conf-style file.
+func resolvConfNameservers(path string) []netip.Addr {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[0] == "nameserver" {
+			if a, err := netip.ParseAddr(f[1]); err == nil {
+				out = append(out, a.WithZone("").Unmap())
+			}
+		}
+	}
+	return out
+}
+
+// protectedReason reports why ip must never be egress-blocked (operator-protected CIDR or a
+// system DNS resolver), or "" if it may be blocked. Blocking these would let an unprivileged
+// user lock out admin sessions or host name resolution by merely connecting to a flagged port.
+func protectedReason(ip netip.Addr, protected []netip.Prefix, resolvConfPath string) string {
+	ip = ip.Unmap()
+	for _, p := range protected {
+		if p.Contains(ip) {
+			return fmt.Sprintf("inside protected CIDR %s", p)
+		}
+	}
+	for _, ns := range resolvConfNameservers(resolvConfPath) {
+		if ns == ip {
+			return "system DNS nameserver from " + resolvConfPath
+		}
+	}
+	return ""
 }
 
 func (f nftFirewall) BlockIP(ip netip.Addr) error {
@@ -45,6 +103,9 @@ func (f nftFirewall) BlockIP(ip netip.Addr) error {
 	ip = ip.Unmap()
 	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
 		return fmt.Errorf("refusing to block non-public address %s", ip)
+	}
+	if why := protectedReason(ip, f.protected, f.resolvConfPath); why != "" {
+		return fmt.Errorf("refusing to block protected address %s (%s)", ip, why)
 	}
 	parts := strings.Fields(f.table)
 	family, table := parts[0], parts[1]
@@ -67,6 +128,9 @@ type Enforcer struct {
 	firewall Firewall
 	selfPID  int
 	parentID int
+
+	protected      []netip.Prefix
+	resolvConfPath string
 }
 
 func New(mode config.Mode, cfg config.EnforcerConfig, sig Signaler, fw Firewall) *Enforcer {
@@ -74,7 +138,7 @@ func New(mode config.Mode, cfg config.EnforcerConfig, sig Signaler, fw Firewall)
 		sig = osSignaler{}
 	}
 	if fw == nil {
-		fw = nftFirewall{table: cfg.NFTTable}
+		fw = newNFTFirewall(cfg)
 	}
 	return &Enforcer{
 		mode:     mode,
@@ -83,6 +147,9 @@ func New(mode config.Mode, cfg config.EnforcerConfig, sig Signaler, fw Firewall)
 		firewall: fw,
 		selfPID:  os.Getpid(),
 		parentID: os.Getppid(),
+
+		protected:      parseProtectedCIDRs(cfg.ProtectedCIDRs),
+		resolvConfPath: defaultResolvConfPath,
 	}
 }
 
@@ -155,7 +222,9 @@ func (e *Enforcer) Apply(ev model.Event, action model.Action) (model.IncidentSta
 		notes := []string{freezeNote}
 		if e.cfg.EnableNFTables && ev.DstIP != "" {
 			if ip, err := netip.ParseAddr(ev.DstIP); err == nil {
-				if err := e.firewall.BlockIP(ip); err == nil {
+				if why := protectedReason(ip, e.protected, e.resolvConfPath); why != "" {
+					notes = append(notes, fmt.Sprintf("nftables block skipped for %s (%s)", ip, why))
+				} else if err := e.firewall.BlockIP(ip); err == nil {
 					st = model.StatusBlocked
 					notes = append(notes, fmt.Sprintf("blocked egress %s in nftables", ip))
 				} else {

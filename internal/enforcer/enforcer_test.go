@@ -4,6 +4,8 @@ package enforcer
 import (
 	"net/netip"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -89,5 +91,51 @@ func TestEnforcerModesAgentAncestorFreezeAndNFTValidation(t *testing.T) {
 	status, _, _ = enfStrict.Apply(model.Event{PID: 5000, StartTime: 555}, model.ActionKill)
 	if status != model.StatusKilled || len(msStrict.calls) != 1 || msStrict.calls[0].sig != syscall.SIGKILL {
 		t.Fatalf("expected strict SIGKILL, got status=%s calls=%+v", status, msStrict.calls)
+	}
+}
+
+func TestBlockIPRefusesProtectedCIDRsAndResolvConfNameservers(t *testing.T) {
+	resolv := filepath.Join(t.TempDir(), "resolv.conf")
+	if err := os.WriteFile(resolv, []byte("# c\nnameserver 9.9.9.9\nnameserver 2620:fe::fe\nsearch example.test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.EnforcerConfig{EnableSignals: true, EnableNFTables: true, NFTTable: "inet ringwall", ProtectedCIDRs: []string{"203.0.113.0/24", "2001:db8::/32"}}
+
+	fw := newNFTFirewall(cfg)
+	fw.resolvConfPath = resolv
+	for _, ip := range []string{"203.0.113.77", "2001:db8::5", "9.9.9.9", "2620:fe::fe"} {
+		if err := fw.BlockIP(netip.MustParseAddr(ip)); err == nil || !strings.Contains(err.Error(), "protected") {
+			t.Fatalf("expected protected refusal for %s, got %v", ip, err)
+		}
+	}
+
+	// The Enforcer itself must refuse before ever calling the firewall.
+	mf := &mockFirewall{}
+	enf := New(config.ModeInteractive, cfg, &mockSignaler{}, mf)
+	enf.resolvConfPath = resolv
+	for _, ip := range []string{"203.0.113.77", "9.9.9.9"} {
+		enf.Apply(model.Event{PID: 4300, StartTime: 1, DstIP: ip}, model.ActionBlockEgress)
+	}
+	if len(mf.blocked) != 0 {
+		t.Fatalf("protected addresses must never reach the firewall: %v", mf.blocked)
+	}
+	enf.Apply(model.Event{PID: 4301, StartTime: 1, DstIP: "198.51.100.9"}, model.ActionBlockEgress)
+	if len(mf.blocked) != 1 {
+		t.Fatalf("unprotected public IP should still be blocked")
+	}
+}
+
+func TestNFTablesAllowsReplyTrafficBeforeBlockedSetDrops(t *testing.T) {
+	b, err := os.ReadFile("../../packaging/nftables.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := string(b)
+	out := conf[strings.Index(conf, "chain output"):]
+	reply := strings.Index(out, "ct direction reply accept")
+	v4 := strings.Index(out, "@blocked_v4")
+	v6 := strings.Index(out, "@blocked_v6")
+	if reply < 0 || v4 < 0 || v6 < 0 || reply > v4 || reply > v6 {
+		t.Fatalf("output chain must accept ct direction reply before blocked set drops:\n%s", out)
 	}
 }

@@ -2,6 +2,8 @@
 package setup
 
 import (
+	"fmt"
+	"sync"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,6 +83,45 @@ func TestProviderCatalogComplete(t *testing.T) {
 	for _, want := range []string{"ollama", "venice", "openrouter", "openai"} {
 		if !ids[want] {
 			t.Errorf("expected provider %q in catalog", want)
+		}
+	}
+}
+
+func TestBuildAndSaveConfigConcurrentWritesNeverCorruptYAML(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "ringwall.yaml")
+	keyDir := filepath.Join(tmp, "keys")
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 20)
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, err := BuildAndSaveConfig(config.Default(), cfgPath, keyDir, ApplyRequest{
+				Mode:     config.ModeInteractive,
+				Strategy: "tiered",
+				Models: []ApplyModelInput{{
+					Name: fmt.Sprintf("local-%d", i), Provider: "ollama", Model: "gpt-oss:20b", Tier: 1,
+				}},
+			})
+			errs <- err
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("BuildAndSaveConfig: %v", err)
+		}
+	}
+	if _, err := config.Load(cfgPath); err != nil {
+		t.Fatalf("config corrupted after concurrent saves: %v", err)
+	}
+	entries, _ := os.ReadDir(tmp)
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".tmp") {
+			t.Fatalf("leftover temp file %s", e.Name())
 		}
 	}
 }
