@@ -102,7 +102,7 @@ func TestBlockIPRefusesProtectedCIDRsAndResolvConfNameservers(t *testing.T) {
 	cfg := config.EnforcerConfig{EnableSignals: true, EnableNFTables: true, NFTTable: "inet ringwall", ProtectedCIDRs: []string{"203.0.113.0/24", "2001:db8::/32"}}
 
 	fw := newNFTFirewall(cfg)
-	fw.resolvConfPath = resolv
+	fw.resolvConfPaths = []string{resolv}
 	for _, ip := range []string{"203.0.113.77", "2001:db8::5", "9.9.9.9", "2620:fe::fe"} {
 		if err := fw.BlockIP(netip.MustParseAddr(ip)); err == nil || !strings.Contains(err.Error(), "protected") {
 			t.Fatalf("expected protected refusal for %s, got %v", ip, err)
@@ -112,7 +112,7 @@ func TestBlockIPRefusesProtectedCIDRsAndResolvConfNameservers(t *testing.T) {
 	// The Enforcer itself must refuse before ever calling the firewall.
 	mf := &mockFirewall{}
 	enf := New(config.ModeInteractive, cfg, &mockSignaler{}, mf)
-	enf.resolvConfPath = resolv
+	enf.resolvConfPaths = []string{resolv}
 	for _, ip := range []string{"203.0.113.77", "9.9.9.9"} {
 		enf.Apply(model.Event{PID: 4300, StartTime: 1, DstIP: ip}, model.ActionBlockEgress)
 	}
@@ -137,5 +137,55 @@ func TestNFTablesAllowsReplyTrafficBeforeBlockedSetDrops(t *testing.T) {
 	v6 := strings.Index(out, "@blocked_v6")
 	if reply < 0 || v4 < 0 || v6 < 0 || reply > v4 || reply > v6 {
 		t.Fatalf("output chain must accept ct direction reply before blocked set drops:\n%s", out)
+	}
+}
+
+// On systemd-resolved hosts /etc/resolv.conf only lists the loopback stub; the real upstream
+// resolvers live in /run/systemd/resolve/resolv.conf (or NetworkManager's file). All must be protected.
+func TestBlockIPProtectsUpstreamResolversBehindStubResolvConf(t *testing.T) {
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "resolv.conf")
+	upstream := filepath.Join(dir, "upstream-resolv.conf")
+	nm := filepath.Join(dir, "nm-resolv.conf")
+	missing := filepath.Join(dir, "does-not-exist")
+	if err := os.WriteFile(stub, []byte("nameserver 127.0.0.53\noptions edns0 trust-ad\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(upstream, []byte("nameserver 185.12.64.1\nnameserver 2606:4700:4700::1111\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nm, []byte("nameserver 1.1.1.1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{stub, missing, upstream, nm}
+	cfg := config.EnforcerConfig{EnableSignals: true, EnableNFTables: true, NFTTable: "inet ringwall"}
+
+	fw := newNFTFirewall(cfg)
+	fw.resolvConfPaths = paths
+	for _, ip := range []string{"185.12.64.1", "2606:4700:4700::1111", "1.1.1.1"} {
+		if err := fw.BlockIP(netip.MustParseAddr(ip)); err == nil || !strings.Contains(err.Error(), "protected") {
+			t.Fatalf("expected protected refusal for upstream resolver %s, got %v", ip, err)
+		}
+	}
+
+	mf := &mockFirewall{}
+	enf := New(config.ModeInteractive, cfg, &mockSignaler{}, mf)
+	enf.resolvConfPaths = paths
+	enf.Apply(model.Event{PID: 4400, StartTime: 1, DstIP: "185.12.64.1"}, model.ActionBlockEgress)
+	if len(mf.blocked) != 0 {
+		t.Fatalf("upstream resolver reached the firewall: %v", mf.blocked)
+	}
+	enf.Apply(model.Event{PID: 4401, StartTime: 1, DstIP: "198.51.100.9"}, model.ActionBlockEgress)
+	if len(mf.blocked) != 1 {
+		t.Fatalf("unrelated public IP should still be blocked")
+	}
+}
+
+func TestDefaultResolvConfPathsCoverSystemdResolvedAndNetworkManager(t *testing.T) {
+	have := strings.Join(defaultResolvConfPaths, " ")
+	for _, want := range []string{"/etc/resolv.conf", "/run/systemd/resolve/resolv.conf", "/run/NetworkManager/resolv.conf"} {
+		if !strings.Contains(have, want) {
+			t.Fatalf("defaultResolvConfPaths missing %s: %v", want, defaultResolvConfPaths)
+		}
 	}
 }
